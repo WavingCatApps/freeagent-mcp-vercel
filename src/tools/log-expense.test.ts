@@ -77,7 +77,10 @@ describe("logExpense", () => {
       category: "285",
     });
 
-    expect(result).toContain("Logged expense 500");
+    expect(result).toContain("DEPRECATED");
+    expect(result).toContain("freeagent_create_expense");
+    expect(result).toContain("Successfully created expense");
+    expect(result).toContain("Expense ID**: 500");
 
     const post = calls.find((c) => c.method === "post");
     expect(post?.body).toMatchObject({

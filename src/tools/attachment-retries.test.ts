@@ -36,6 +36,32 @@ describe("staged receipt retries", () => {
     });
     cleanup.mockResolvedValue(undefined);
     post = vi.fn(); put = vi.fn(); get = vi.fn();
+    get.mockImplementation(async (path: string) => {
+      if (path === "/categories/269") {
+        return {
+          data: {
+            category: {
+              url: "https://api.freeagent.com/v2/categories/269",
+              description: "Travel",
+              nominal_code: "269",
+            },
+          },
+        };
+      }
+      if (path === "/users/1") {
+        return {
+          data: {
+            user: {
+              url: "https://api.freeagent.com/v2/users/1",
+              email: "owner@example.com",
+              first_name: "Owner",
+              last_name: "User",
+            },
+          },
+        };
+      }
+      return { data: {} };
+    });
     client = { post, put, get } as unknown as FreeAgentApiClient;
   });
 

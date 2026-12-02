@@ -260,7 +260,8 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "freeagent_create_expense",
     title: "Create FreeAgent Expense",
-    description: "Create a new expense in FreeAgent, including regular expenses or mileage claims.",
+    description:
+      "Create an expense or mileage claim. Prefer positive `amount` + `kind` ('expense'|'refund') over raw `gross_value` — the tool applies FreeAgent's sign. Category accepts name, nominal code, or URL; user accepts email/ID/URL and defaults to the sole account user. dated_on defaults to today. Supports receipt attachments, mileage, and recurring expenses.",
     inputSchema: CreateExpenseInputSchema.shape,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     handler: createExpense,
@@ -314,7 +315,7 @@ export const toolDefinitions: ToolDefinition[] = [
     name: "freeagent_log_expense",
     title: "Log FreeAgent Expense",
     description:
-      "Log a regular expense in one call. Takes a POSITIVE amount plus `kind` ('expense' or 'refund') — the tool applies the correct sign, so you never send a negative value. Accepts a category name, nominal code, or URL; accepts a user email, ID, or URL (defaults to the sole user on the account). Use freeagent_create_expense for mileage, recurring expenses, or receipt attachments.",
+      "DEPRECATED — prefer freeagent_create_expense (same positive amount/kind, category resolve, sole-user default, plus receipts/mileage). Kept for compatibility; will be removed later. Still logs a regular expense from a POSITIVE amount + kind.",
     inputSchema: LogExpenseInputSchema.shape,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     handler: logExpense,

@@ -3,7 +3,7 @@
  *
  * These take a human-friendly hint (name, code, email) and return the canonical
  * FreeAgent URL required by the API. Keeping them here lets multiple tools
- * (reconcile_bank_transaction, log_expense, ...) share one lookup strategy and
+ * (reconcile_bank_transaction, create_expense, ...) share one lookup strategy and
  * one set of error messages.
  */
 
