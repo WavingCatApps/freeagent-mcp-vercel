@@ -191,7 +191,8 @@ async function fetchExplanationsForAccount(
  *
  * FreeAgent requires `bank_account` on this endpoint. When omitted, this tool
  * fans out across every bank account, soft-fails per account, then merges
- * newest-first so one watch covers Monzo/Starling/Virgin/etc.
+ * newest-first. Single-account change polls also collect the full filtered
+ * window before sorting so recent rows are not buried behind older pages.
  */
 export async function listBankTransactionExplanations(
   client: FreeAgentApiClient,
@@ -227,18 +228,32 @@ export async function listBankTransactionExplanations(
   const accountErrors: Array<{ bank_account: string; error: string }> = [];
 
   if (bank_account) {
+    // FreeAgent returns oldest-first with no sort param. When we need
+    // newest-first (change-detection default), collect the full filtered
+    // window, sort locally, then apply page/per_page — otherwise page 1 is
+    // just a reordered oldest slice and recent rows fall onto later pages.
+    const needsFullWindowSort = Boolean(resolvedSort);
     const result = await fetchExplanationsForAccount(client, bank_account, baseQuery, {
-      page,
-      perPage: per_page,
-      fetchAllPages: false
+      page: needsFullWindowSort ? 1 : page,
+      perPage: needsFullWindowSort ? 100 : per_page,
+      fetchAllPages: needsFullWindowSort
     });
-    explanations = sortByListOption(result.explanations, resolvedSort);
-    totalCount = result.totalCount;
-    hasMore =
-      totalCount !== undefined
-        ? page * per_page < totalCount
-        : explanations.length >= per_page;
-    nextPage = hasMore ? page + 1 : undefined;
+    if (needsFullWindowSort) {
+      const sorted = sortByListOption(result.explanations, resolvedSort);
+      totalCount = sorted.length;
+      const start = (page - 1) * per_page;
+      explanations = sorted.slice(start, start + per_page);
+      hasMore = start + per_page < sorted.length;
+      nextPage = hasMore ? page + 1 : undefined;
+    } else {
+      explanations = result.explanations;
+      totalCount = result.totalCount;
+      hasMore =
+        totalCount !== undefined
+          ? page * per_page < totalCount
+          : explanations.length >= per_page;
+      nextPage = hasMore ? page + 1 : undefined;
+    }
   } else {
     // FreeAgent 404s without bank_account — fan out and soft-fail per account.
     const accountsResponse = await client.get<{ bank_accounts: FreeAgentBankAccount[] }>(
