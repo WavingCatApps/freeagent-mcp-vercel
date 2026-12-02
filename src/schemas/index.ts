@@ -908,6 +908,58 @@ export const GetBillInputSchema = z.object({
   response_format: ResponseFormatSchema
 }).strict();
 
+/** Shared bill-item fields for create. FreeAgent uses totals, not unit price. */
+export const CreateBillItemSchema = z.object({
+  category: z.string().describe("Category URL or nominal code for this line."),
+  description: z.string().optional().describe("Line description."),
+  total_value: z.string()
+    .optional()
+    .describe(
+      "Gross line amount including sales tax (decimal string). Provide this or total_value_ex_tax — FreeAgent bill items do not use a unit price field."
+    ),
+  total_value_ex_tax: z.string()
+    .optional()
+    .describe(
+      "Net line amount excluding sales tax (decimal string). Provide this or total_value."
+    ),
+  quantity: z.string()
+    .optional()
+    .describe("Quantity as decimal string. Defaults to 1 when omitted."),
+  sales_tax_rate: z.string()
+    .optional()
+    .describe(
+      "Sales tax rate as a percentage string (e.g. '20' or '20.0' for 20%). Fractions like '0.20' are accepted and converted to percent."
+    ),
+}).strict();
+
+/** Bill-item fields for update: include url to edit/delete existing lines. */
+export const UpdateBillItemSchema = z.object({
+  url: z.string()
+    .optional()
+    .describe(
+      "Bill item URL to update or delete. Required when editing an existing line. Use an empty string to create a new line item."
+    ),
+  category: z.string()
+    .optional()
+    .describe("Category URL or nominal code. Required when creating a new line (url empty)."),
+  description: z.string().optional().describe("Line description."),
+  total_value: z.string()
+    .optional()
+    .describe("Gross line amount including sales tax (decimal string)."),
+  total_value_ex_tax: z.string()
+    .optional()
+    .describe("Net line amount excluding sales tax (decimal string)."),
+  quantity: z.string().optional().describe("Quantity as decimal string."),
+  sales_tax_rate: z.string()
+    .optional()
+    .describe(
+      "Sales tax rate as a percentage string (e.g. '20' or '20.0'). Fractions like '0.20' are accepted and converted to percent."
+    ),
+  _destroy: z.union([z.boolean(), z.literal(1), z.literal(0)])
+    .optional()
+    .describe("Set true (or 1) with url to delete this bill item."),
+}).strict();
+
 export const CreateBillInputSchema = z.object({
   contact: z.string()
     .min(1)
@@ -931,13 +983,48 @@ export const CreateBillInputSchema = z.object({
   ec_status: z.enum(["UK/Non-EC", "EC Goods", "EC Services", "Reverse Charge"])
     .optional()
     .describe("EC status. Defaults to 'UK/Non-EC'."),
-  bill_items: z.array(z.object({
-    category: z.string().describe("Category URL or nominal code for this line."),
-    description: z.string().optional().describe("Line description."),
-    price: z.string().describe("Unit price as decimal string."),
-    quantity: z.string().describe("Quantity as decimal string."),
-    sales_tax_rate: z.string().optional().describe("Sales tax rate as decimal (e.g. '0.20' for 20%).")
-  })).min(1).describe("Array of bill line items.")
+  bill_items: z.array(CreateBillItemSchema)
+    .min(1)
+    .describe(
+      "Array of bill line items. Each item needs total_value (gross) or total_value_ex_tax (net)."
+    ),
+  attachment: AttachmentSchema
+    .optional()
+    .describe(
+      "Supplier invoice / receipt file. Prefer path locally, upload_id on remote MCP (via freeagent_prepare_attachment_upload), or inline data as a fallback."
+    ),
+}).strict();
+
+export const UpdateBillInputSchema = z.object({
+  bill_id: z.string()
+    .min(1)
+    .describe("The FreeAgent bill ID (numeric) or full URL."),
+  contact: z.string().optional().describe("Supplier contact URL or ID."),
+  dated_on: z.string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .describe("Bill date in YYYY-MM-DD format."),
+  due_on: z.string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .describe("Due date in YYYY-MM-DD format."),
+  reference: z.string().optional().describe("Bill reference number."),
+  currency: z.string().length(3).optional().describe("Currency code (e.g. 'GBP')."),
+  comments: z.string().optional().describe("Internal comments for the bill."),
+  payment_terms_in_days: z.number().int().optional().describe("Payment terms in days."),
+  ec_status: z.enum(["UK/Non-EC", "EC Goods", "EC Services", "Reverse Charge"])
+    .optional()
+    .describe("EC status."),
+  bill_items: z.array(UpdateBillItemSchema)
+    .optional()
+    .describe(
+      "Line items to create/update/delete. Existing lines require url; new lines use url ''; delete with url + _destroy."
+    ),
+  attachment: AttachmentSchema
+    .optional()
+    .describe(
+      "Replace/set the bill attachment. Prefer path, upload_id (from freeagent_prepare_attachment_upload), or inline data."
+    ),
 }).strict();
 
 // Estimate schemas
@@ -1235,6 +1322,7 @@ export type TransitionInvoiceInput = z.infer<typeof TransitionInvoiceInputSchema
 export type ListBillsInput = z.infer<typeof ListBillsInputSchema>;
 export type GetBillInput = z.infer<typeof GetBillInputSchema>;
 export type CreateBillInput = z.infer<typeof CreateBillInputSchema>;
+export type UpdateBillInput = z.infer<typeof UpdateBillInputSchema>;
 export type ListEstimatesInput = z.infer<typeof ListEstimatesInputSchema>;
 export type GetEstimateInput = z.infer<typeof GetEstimateInputSchema>;
 export type CreateEstimateInput = z.infer<typeof CreateEstimateInputSchema>;

@@ -73,24 +73,7 @@ export const UpdateTaskInputSchema = z.object({
 }).strict();
 export const DeleteTaskInputSchema = z.object({ task_id: IdOrUrl("Task") }).strict();
 
-export const UpdateBillInputSchema = z.object({
-  bill_id: IdOrUrl("Bill"),
-  contact: z.string().optional(),
-  dated_on: DateString.optional(),
-  due_on: DateString.optional(),
-  reference: z.string().optional(),
-  currency: z.string().length(3).optional(),
-  comments: z.string().optional(),
-  payment_terms_in_days: z.number().int().optional(),
-  ec_status: z.enum(["UK/Non-EC", "EC Goods", "EC Services", "Reverse Charge"]).optional(),
-  bill_items: z.array(z.object({
-    category: z.string(),
-    description: z.string().optional(),
-    price: z.string(),
-    quantity: z.string().optional(),
-    sales_tax_rate: z.string().optional(),
-  }).strict()).optional(),
-}).strict();
+// UpdateBillInputSchema lives in index.ts (needs AttachmentSchema + correct bill item fields).
 export const DeleteBillInputSchema = z.object({ bill_id: IdOrUrl("Bill") }).strict();
 
 export const UpdatePriceListItemInputSchema = z.object({
@@ -542,7 +525,6 @@ export type UpdateProjectInput = z.infer<typeof UpdateProjectInputSchema>;
 export type DeleteProjectInput = z.infer<typeof DeleteProjectInputSchema>;
 export type UpdateTaskInput = z.infer<typeof UpdateTaskInputSchema>;
 export type DeleteTaskInput = z.infer<typeof DeleteTaskInputSchema>;
-export type UpdateBillInput = z.infer<typeof UpdateBillInputSchema>;
 export type DeleteBillInput = z.infer<typeof DeleteBillInputSchema>;
 export type UpdatePriceListItemInput = z.infer<typeof UpdatePriceListItemInputSchema>;
 export type DeletePriceListItemInput = z.infer<typeof DeletePriceListItemInputSchema>;

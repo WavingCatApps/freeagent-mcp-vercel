@@ -270,13 +270,16 @@ export interface FreeAgentBankTransactionExplanation {
 }
 
 export interface FreeAgentBillItem {
+  url?: string;
+  bill?: string;
   category?: string;
   description?: string;
-  price?: string;
   quantity?: string;
+  unit?: string;
   sales_tax_rate?: string;
   sales_tax_value?: string;
   total_value?: string;
+  total_value_ex_tax?: string;
 }
 
 export interface FreeAgentBill {
@@ -298,7 +301,7 @@ export interface FreeAgentBill {
   category?: string;
   ec_status?: string;
   payment_terms_in_days?: number;
-  attachment?: string;
+  attachment?: FreeAgentAttachmentSummary;
   created_at?: string;
   updated_at?: string;
 }

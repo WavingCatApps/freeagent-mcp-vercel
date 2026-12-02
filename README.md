@@ -138,7 +138,8 @@ See [TOOLS.md](./TOOLS.md) for per-tool parameters and examples. Summary:
 |------|-------------|-----------|
 | `freeagent_list_bills` | List supplier bills (`updated_since` for watches) | Yes |
 | `freeagent_get_bill` | Get bill details | Yes |
-| `freeagent_create_bill` | Record a supplier bill | No |
+| `freeagent_create_bill` | Record a supplier bill (totals + optional attachment) | No |
+| `freeagent_update_bill` | Update bill lines (needs item `url`) and attachment | No |
 
 ### Recurring Invoices
 | Tool | Description | Read-only |
