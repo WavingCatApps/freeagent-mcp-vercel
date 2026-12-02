@@ -8,6 +8,8 @@ import {
   ListExpensesInputSchema,
   ListBankTransactionExplanationsInputSchema,
   AttachmentSchema,
+  EmailAttachmentSchema,
+  SendInvoiceEmailInputSchema,
   PrepareAttachmentUploadInputSchema,
 } from "./index.js";
 
@@ -210,6 +212,40 @@ describe("AttachmentSchema", () => {
       path: "/tmp/receipts/taxi.pdf",
     });
     expect(result.path).toContain("taxi.pdf");
+  });
+
+  it("rejects non-receipt MIME types", () => {
+    expect(() =>
+      AttachmentSchema.parse({
+        data: "Y3N2",
+        file_name: "testFile.csv",
+        content_type: "text/csv",
+      })
+    ).toThrow();
+  });
+});
+
+describe("EmailAttachmentSchema", () => {
+  it("accepts broader MIME types used by FreeAgent email attachments", () => {
+    const result = EmailAttachmentSchema.parse({
+      data: "Y3N2",
+      file_name: "testFile.csv",
+      content_type: "text/csv",
+    });
+    expect(result.content_type).toBe("text/csv");
+  });
+});
+
+describe("SendInvoiceEmailInputSchema", () => {
+  it("accepts attachments and attach_expense_receipts", () => {
+    const result = SendInvoiceEmailInputSchema.parse({
+      invoice_id: "990",
+      to: "customer@example.com",
+      attachments: [{ data: "Y3N2", file_name: "testFile.csv", content_type: "text/csv" }],
+      attach_expense_receipts: true,
+    });
+    expect(result.attach_expense_receipts).toBe(true);
+    expect(result.attachments).toHaveLength(1);
   });
 });
 

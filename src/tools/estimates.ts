@@ -19,6 +19,10 @@ import type {
 } from "../schemas/index.js";
 import { formatResponse, createPaginationMetadata, computeDiscountAmount, formatCurrency, extractIdFromUrl } from "../services/formatter.js";
 import { applyChangeDetectionQuery, buildWatchMeta } from "../services/change-detection.js";
+import {
+  buildSendEmailHash,
+  cleanupStagedEmailAttachments,
+} from "../services/send-email-payload.js";
 import { resourcePath, resourceId } from "../utils/resource-path.js";
 
 export async function listEstimates(
@@ -246,12 +250,15 @@ export async function sendEstimateEmail(
   params: SendEstimateEmailInput
 ): Promise<string> {
   const id = resourceId(params.estimate_id);
-  const email: Record<string, unknown> = {};
-  if (params.to) email.to = params.to;
-  if (params.cc) email.cc = params.cc;
-  if (params.subject) email.subject = params.subject;
-  if (params.body) email.body = params.body;
-  if (params.from) email.from = params.from;
+  const { email, stagedUploadIds } = await buildSendEmailHash({
+    to: params.to,
+    cc: params.cc,
+    subject: params.subject,
+    body: params.body,
+    from: params.from,
+    attachments: params.attachments,
+  });
   await client.post(`/estimates/${id}/send_email`, { estimate: { email } });
+  await cleanupStagedEmailAttachments(stagedUploadIds);
   return `✅ Estimate email sent for ${params.estimate_id}`;
 }

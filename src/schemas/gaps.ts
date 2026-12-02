@@ -196,6 +196,45 @@ export const UpdateInvoiceInputSchema = z.object({
 }).strict();
 export const DeleteInvoiceInputSchema = z.object({ invoice_id: IdOrUrl("Invoice") }).strict();
 export const DuplicateInvoiceInputSchema = z.object({ invoice_id: IdOrUrl("Invoice") }).strict();
+
+/**
+ * Email send attachments accept broader MIME types than expense/bill receipts
+ * (e.g. text/csv in FreeAgent docs). Same path / upload_id / data staging as
+ * AttachmentSchema, but content_type is an unrestricted string.
+ */
+export const EmailAttachmentSchema = z.object({
+  path: z.string()
+    .optional()
+    .describe(
+      "Local file path under FREEAGENT_ATTACHMENTS_DIR. Best for stdio/local MCP."
+    ),
+  data: z.string()
+    .optional()
+    .describe(
+      "Base64 encoded file content. Prefer path locally or upload_id on remote MCP. For large inline files, gzip first then Base64 encode and set is_gzipped=true."
+    ),
+  upload_id: z.string()
+    .optional()
+    .describe(
+      "Opaque token from freeagent_prepare_attachment_upload after the host PUT the file to the returned URL."
+    ),
+  is_gzipped: z.boolean()
+    .optional()
+    .describe(
+      "Set to true if inline data is gzip-compressed before Base64 encoding. Only valid with data."
+    ),
+  file_name: z.string()
+    .optional()
+    .describe(
+      "Original filename. Required with data; optional with path/upload_id."
+    ),
+  content_type: z.string()
+    .optional()
+    .describe(
+      "MIME type (e.g. application/pdf, text/csv). Required with data; optional with path/upload_id. Email attachments are not limited to pdf/png/jpeg/gif."
+    ),
+}).strict();
+
 export const SendInvoiceEmailInputSchema = z.object({
   invoice_id: IdOrUrl("Invoice"),
   to: z.string().optional(),
@@ -203,6 +242,10 @@ export const SendInvoiceEmailInputSchema = z.object({
   subject: z.string().optional(),
   body: z.string().optional(),
   from: z.string().optional().describe("Verified sender from freeagent_list_email_addresses"),
+  attachments: z.array(EmailAttachmentSchema).optional()
+    .describe("Optional extra files to include on the email (path, upload_id, or base64 data)"),
+  attach_expense_receipts: z.boolean().optional()
+    .describe("When true, FreeAgent attaches expense receipts linked to the invoice (invoice-only)"),
 }).strict();
 export const GetInvoiceTimelineInputSchema = z.object({ response_format: ResponseFormatSchema }).strict();
 export const DirectDebitInvoiceInputSchema = z.object({ invoice_id: IdOrUrl("Invoice") }).strict();
@@ -229,6 +272,8 @@ export const SendEstimateEmailInputSchema = z.object({
   subject: z.string().optional(),
   body: z.string().optional(),
   from: z.string().optional(),
+  attachments: z.array(EmailAttachmentSchema).optional()
+    .describe("Optional extra files to include on the email (path, upload_id, or base64 data)"),
 }).strict();
 
 // ---------- Credit notes ----------
@@ -281,6 +326,8 @@ export const SendCreditNoteEmailInputSchema = z.object({
   subject: z.string().optional(),
   body: z.string().optional(),
   from: z.string().optional(),
+  attachments: z.array(EmailAttachmentSchema).optional()
+    .describe("Optional extra files to include on the email (path, upload_id, or base64 data)"),
 }).strict();
 
 export const ListCreditNoteReconciliationsInputSchema = z.object({
@@ -548,6 +595,7 @@ export type GetCompanyTaxTimelineInput = z.infer<typeof GetCompanyTaxTimelineInp
 export type UpdateInvoiceInput = z.infer<typeof UpdateInvoiceInputSchema>;
 export type DeleteInvoiceInput = z.infer<typeof DeleteInvoiceInputSchema>;
 export type DuplicateInvoiceInput = z.infer<typeof DuplicateInvoiceInputSchema>;
+export type EmailAttachmentInput = z.infer<typeof EmailAttachmentSchema>;
 export type SendInvoiceEmailInput = z.infer<typeof SendInvoiceEmailInputSchema>;
 export type GetInvoiceTimelineInput = z.infer<typeof GetInvoiceTimelineInputSchema>;
 export type DirectDebitInvoiceInput = z.infer<typeof DirectDebitInvoiceInputSchema>;

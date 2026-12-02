@@ -8,6 +8,10 @@ import type { FreeAgentContact, FreeAgentInvoice } from "../types.js";
 import type { ToolContext } from "./register.js";
 import { formatDate, formatCurrency, formatResponse, truncateIfNeeded, createPaginationMetadata, computeDiscountAmount, extractIdFromUrl } from "../services/formatter.js";
 import { applyChangeDetectionQuery, buildWatchMeta } from "../services/change-detection.js";
+import {
+  buildSendEmailHash,
+  cleanupStagedEmailAttachments,
+} from "../services/send-email-payload.js";
 import { resourcePath, resourceId } from "../utils/resource-path.js";
 import type {
   ListInvoicesInput,
@@ -450,13 +454,17 @@ export async function sendInvoiceEmail(
   params: SendInvoiceEmailInput
 ): Promise<string> {
   const id = resourceId(params.invoice_id);
-  const email: Record<string, unknown> = {};
-  if (params.to) email.to = params.to;
-  if (params.cc) email.cc = params.cc;
-  if (params.subject) email.subject = params.subject;
-  if (params.body) email.body = params.body;
-  if (params.from) email.from = params.from;
+  const { email, stagedUploadIds } = await buildSendEmailHash({
+    to: params.to,
+    cc: params.cc,
+    subject: params.subject,
+    body: params.body,
+    from: params.from,
+    attachments: params.attachments,
+    attach_expense_receipts: params.attach_expense_receipts,
+  });
   await client.post(`/invoices/${id}/send_email`, { invoice: { email } });
+  await cleanupStagedEmailAttachments(stagedUploadIds);
   return `✅ Invoice email sent for ${params.invoice_id}`;
 }
 

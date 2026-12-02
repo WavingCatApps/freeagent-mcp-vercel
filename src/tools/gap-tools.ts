@@ -309,7 +309,8 @@ export const gapToolDefinitions: ToolDefinition[] = [
   {
     name: "freeagent_send_invoice_email",
     title: "FreeAgent Send Invoice Email",
-    description: "Email an invoice to a contact (uses verified sender addresses).",
+    description:
+      "Email an invoice to a contact (uses verified sender addresses). Optional attachments[] (path/upload_id/data; broader MIME types than receipts) and attach_expense_receipts.",
     inputSchema: SendInvoiceEmailInputSchema.shape,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     handler: sendInvoiceEmail,
@@ -357,7 +358,8 @@ export const gapToolDefinitions: ToolDefinition[] = [
   {
     name: "freeagent_send_estimate_email",
     title: "FreeAgent Send Estimate Email",
-    description: "Email an estimate to a contact.",
+    description:
+      "Email an estimate to a contact. Optional attachments[] (path/upload_id/data; broader MIME types than receipts).",
     inputSchema: SendEstimateEmailInputSchema.shape,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     handler: sendEstimateEmail,
@@ -453,7 +455,8 @@ export const gapToolDefinitions: ToolDefinition[] = [
   {
     name: "freeagent_send_credit_note_email",
     title: "FreeAgent Send Credit Note Email",
-    description: "Email a credit note.",
+    description:
+      "Email a credit note. Optional attachments[] (path/upload_id/data; broader MIME types than receipts).",
     inputSchema: SendCreditNoteEmailInputSchema.shape,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     handler: sendCreditNoteEmail,
