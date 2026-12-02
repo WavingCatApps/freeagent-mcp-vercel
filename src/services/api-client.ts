@@ -291,26 +291,33 @@ export class FreeAgentApiClient {
   }
 
   /**
-   * Parse pagination info from response headers
+   * Parse pagination info from response headers.
+   *
+   * FreeAgent often sends `X-Total-Count` without a `Link: rel="next"` header.
+   * When `context` is provided, derive `hasMore` / `nextPage` from total count
+   * (or a full page of results) so callers are not stuck on page 1.
    */
-  parsePaginationHeaders(headers: Record<string, string | undefined>): {
+  parsePaginationHeaders(
+    headers: Record<string, string | string[] | undefined>,
+    context?: { page: number; perPage: number; returnedCount?: number }
+  ): {
     totalCount?: number;
     hasMore: boolean;
     nextPage?: number;
   } {
-    const totalCount = headers["x-total-count"] 
-      ? parseInt(headers["x-total-count"], 10) 
-      : undefined;
+    const totalRaw = headerValue(headers["x-total-count"]);
+    const totalCount = totalRaw ? parseInt(totalRaw, 10) : undefined;
 
-    const linkHeader = headers["link"];
+    const linkHeader = headerValue(headers["link"]);
     let hasMore = false;
     let nextPage: number | undefined;
 
     if (linkHeader) {
       // Parse Link header: <url>; rel="next", <url>; rel="last"
-      const links = linkHeader.split(",").map(link => link.trim());
-      const nextLink = links.find(link => link.includes('rel="next"'));
-      
+      // FreeAgent (and proxies) may quote rel with single or double quotes.
+      const links = linkHeader.split(",").map((link) => link.trim());
+      const nextLink = links.find((link) => /rel\s*=\s*["']?next["']?/i.test(link));
+
       if (nextLink) {
         hasMore = true;
         const urlMatch = nextLink.match(/<([^>]+)>/);
@@ -324,8 +331,37 @@ export class FreeAgentApiClient {
       }
     }
 
+    if (!hasMore && context) {
+      const { page, perPage, returnedCount } = context;
+      if (
+        totalCount !== undefined &&
+        Number.isFinite(totalCount) &&
+        page * perPage < totalCount
+      ) {
+        hasMore = true;
+        nextPage = page + 1;
+      } else if (
+        returnedCount !== undefined &&
+        returnedCount >= perPage &&
+        (totalCount === undefined || page * perPage < totalCount)
+      ) {
+        // Full page and no definitive end — assume another page may exist.
+        hasMore = true;
+        nextPage = page + 1;
+      }
+    }
+
+    if (hasMore && nextPage === undefined && context) {
+      nextPage = context.page + 1;
+    }
+
     return { totalCount, hasMore, nextPage };
   }
+}
+
+function headerValue(value: string | string[] | undefined): string | undefined {
+  if (Array.isArray(value)) return value[0];
+  return value;
 }
 
 /**

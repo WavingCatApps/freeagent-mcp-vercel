@@ -41,7 +41,11 @@ export async function listBills(
 
   const response = await client.get<{ bills: FreeAgentBill[] }>("/bills", queryParams);
   const bills = response.data.bills ?? [];
-  const pagination = client.parsePaginationHeaders(response.headers);
+  const pagination = client.parsePaginationHeaders(response.headers, {
+    page,
+    perPage: per_page,
+    returnedCount: bills.length
+  });
 
   return formatResponse(
     {

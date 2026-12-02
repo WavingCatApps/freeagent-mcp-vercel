@@ -63,9 +63,14 @@ async function fetchBankTransactionsForAccount(
         per_page: options.perPage.toString()
       }
     );
-    const pagination = client.parsePaginationHeaders(response.headers);
+    const transactions = response.data.bank_transactions || [];
+    const pagination = client.parsePaginationHeaders(response.headers, {
+      page: options.page,
+      perPage: options.perPage,
+      returnedCount: transactions.length
+    });
     return {
-      transactions: response.data.bank_transactions || [],
+      transactions,
       totalCount: pagination.totalCount,
       hasMore: pagination.hasMore
     };
@@ -87,7 +92,11 @@ async function fetchBankTransactionsForAccount(
     );
     const batch = response.data.bank_transactions || [];
     all.push(...batch);
-    const pagination = client.parsePaginationHeaders(response.headers);
+    const pagination = client.parsePaginationHeaders(response.headers, {
+      page,
+      perPage: 100,
+      returnedCount: batch.length
+    });
     totalCount = pagination.totalCount;
     hasMore = pagination.hasMore;
     if (!pagination.hasMore || batch.length === 0) break;

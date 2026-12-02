@@ -32,7 +32,11 @@ export async function listRecurringInvoices(
     queryParams
   );
   const items = response.data.recurring_invoices ?? [];
-  const pagination = client.parsePaginationHeaders(response.headers);
+  const pagination = client.parsePaginationHeaders(response.headers, {
+    page,
+    perPage: per_page,
+    returnedCount: items.length
+  });
 
   return formatResponse(
     {

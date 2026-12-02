@@ -807,7 +807,7 @@ Does this transaction need explaining?
 Lists bank transaction explanations showing how transactions were categorized or linked to invoices, bills, or transfers. **Read-only** (`readOnlyHint: true`) — designed for event-based MCP watches (e.g. Grok Bot).
 
 **Parameters:**
-- `bank_account` (string, optional): Filter by bank account URL or ID. **Omit** to cover Monzo, Starling, and any later accounts in one watch; each row still includes `bank_account`
+- `bank_account` (string, optional): Filter by bank account URL or ID. **Omit** to fan out across every account (FreeAgent requires this param; the connector merges soft-failed per-account results). Each row still includes `bank_account`
 - `from_date` / `to_date` (string, optional): Filter by `dated_on` (YYYY-MM-DD only). Not a change cursor — prefer `updated_since` for watches
 - `updated_since` (string, optional): Full ISO timestamp (e.g. `2026-12-02T06:00:00Z`) passed straight through to FreeAgent. Best option for drifting-free polls of new and edited explanations
 - `days_back` (number, optional): Relative alternative to `updated_since` (1–365). Ignored when `updated_since` is set

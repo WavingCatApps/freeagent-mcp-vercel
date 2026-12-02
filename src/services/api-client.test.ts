@@ -161,8 +161,27 @@ describe("FreeAgentApiClient", () => {
       expect(result.nextPage).toBe(3);
     });
 
-    it("returns hasMore=false when no Link header", () => {
+    it("returns hasMore=false when no Link header and no context", () => {
       const result = client.parsePaginationHeaders({});
+      expect(result.hasMore).toBe(false);
+      expect(result.nextPage).toBeUndefined();
+    });
+
+    it("derives hasMore from x-total-count when Link is missing", () => {
+      const result = client.parsePaginationHeaders(
+        { "x-total-count": "13" },
+        { page: 1, perPage: 10, returnedCount: 10 }
+      );
+      expect(result.totalCount).toBe(13);
+      expect(result.hasMore).toBe(true);
+      expect(result.nextPage).toBe(2);
+    });
+
+    it("sets hasMore false on the last page from total count", () => {
+      const result = client.parsePaginationHeaders(
+        { "x-total-count": "13" },
+        { page: 2, perPage: 10, returnedCount: 3 }
+      );
       expect(result.hasMore).toBe(false);
       expect(result.nextPage).toBeUndefined();
     });
