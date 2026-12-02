@@ -241,6 +241,8 @@ export interface FreeAgentAttachmentRef {
 export interface FreeAgentBankTransactionExplanation {
   url: string;
   bank_transaction: string;
+  /** Present on list/get explanation payloads from FreeAgent. */
+  bank_account?: string;
   dated_on: string;
   gross_value: string;
   description?: string;

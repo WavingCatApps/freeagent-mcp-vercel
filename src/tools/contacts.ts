@@ -5,6 +5,7 @@
 import type { FreeAgentApiClient } from "../services/api-client.js";
 import type { FreeAgentContact } from "../types.js";
 import { formatDate, formatContactName, formatResponse, truncateIfNeeded, createPaginationMetadata, extractIdFromUrl } from "../services/formatter.js";
+import { applyChangeDetectionQuery, buildWatchMeta } from "../services/change-detection.js";
 import { resourcePath } from "../utils/resource-path.js";
 import type {
   ListContactsInput,
@@ -26,9 +27,11 @@ export async function listContacts(
     per_page: params.per_page
   };
 
-  if (params.sort) {
-    queryParams.sort = params.sort;
-  }
+  const { resolvedUpdatedSince, resolvedSort } = applyChangeDetectionQuery(
+    queryParams,
+    params,
+    { passSortToApi: true }
+  );
 
   const response = await client.get<{ contacts: FreeAgentContact[] }>(
     "/contacts",
@@ -38,10 +41,14 @@ export async function listContacts(
   const contacts = response.data.contacts || [];
   const pagination = client.parsePaginationHeaders(response.headers);
 
-  // Format response
   const formattedResponse = formatResponse(
     {
       contacts,
+      filters: {
+        updated_since: resolvedUpdatedSince ?? null,
+        sort: resolvedSort ?? null
+      },
+      watch: buildWatchMeta(contacts, resolvedUpdatedSince),
       pagination: {
         page: params.page,
         per_page: params.per_page,
@@ -53,6 +60,10 @@ export async function listContacts(
     params.response_format,
     () => {
       const lines: string[] = ["# FreeAgent Contacts", ""];
+
+      if (resolvedUpdatedSince) {
+        lines.push(`Updated since: ${resolvedUpdatedSince}`, "");
+      }
 
       if (pagination.totalCount !== undefined) {
         lines.push(

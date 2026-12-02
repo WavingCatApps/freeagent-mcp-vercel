@@ -15,13 +15,14 @@ import type {
   DeleteBillInput,
 } from "../schemas/index.js";
 import { formatResponse, createPaginationMetadata, extractIdFromUrl } from "../services/formatter.js";
+import { applyChangeDetectionQuery, buildWatchMeta } from "../services/change-detection.js";
 import { resourcePath } from "../utils/resource-path.js";
 
 export async function listBills(
   client: FreeAgentApiClient,
   params: ListBillsInput
 ): Promise<string> {
-  const { page, per_page, view, contact, from_date, to_date, sort, response_format } = params;
+  const { page, per_page, view, contact, from_date, to_date, response_format } = params;
 
   const queryParams: Record<string, string> = {
     page: page.toString(),
@@ -31,7 +32,12 @@ export async function listBills(
   if (contact) queryParams.contact = contact;
   if (from_date) queryParams.from_date = from_date;
   if (to_date) queryParams.to_date = to_date;
-  if (sort) queryParams.sort = sort;
+
+  const { resolvedUpdatedSince, resolvedSort } = applyChangeDetectionQuery(
+    queryParams,
+    params,
+    { passSortToApi: true }
+  );
 
   const response = await client.get<{ bills: FreeAgentBill[] }>("/bills", queryParams);
   const bills = response.data.bills ?? [];
@@ -40,6 +46,11 @@ export async function listBills(
   return formatResponse(
     {
       bills,
+      filters: {
+        updated_since: resolvedUpdatedSince ?? null,
+        sort: resolvedSort ?? null,
+      },
+      watch: buildWatchMeta(bills, resolvedUpdatedSince),
       pagination: {
         page,
         per_page,
@@ -51,6 +62,10 @@ export async function listBills(
     response_format,
     () => {
       const lines: string[] = ["# FreeAgent Bills", ""];
+
+      if (resolvedUpdatedSince) {
+        lines.push(`Updated since: ${resolvedUpdatedSince}`, "");
+      }
 
       if (pagination.totalCount !== undefined) {
         lines.push(

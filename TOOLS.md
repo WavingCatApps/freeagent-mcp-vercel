@@ -49,12 +49,14 @@ Call freeagent_list_invoices with { "view": "overdue", "per_page": 10 }
 
 ### freeagent_list_contacts
 
-Lists all contacts in your FreeAgent account with pagination.
+Lists all contacts in your FreeAgent account with pagination. **Read-only** — suitable for event-based watches.
 
 **Parameters:**
 - `page` (number, default: 1): Page number for pagination
 - `per_page` (number, default: 25, max: 100): Items per page
-- `sort` (string, optional): Sort by field - `created_at`, `updated_at`, `first_name`, `last_name`, `organisation_name`
+- `updated_since` (string, optional): ISO timestamp change cursor (prefer for watches)
+- `days_back` (number, optional): Relative alternative to `updated_since` (1–365)
+- `sort` (string, optional): Sort by field - `created_at`, `updated_at`, `first_name`, `last_name`, `organisation_name` (prefix with `-` for descending; defaults to `-updated_at` when change filters are set)
 - `response_format` (string, default: "markdown"): Output format - `markdown` or `json`
 
 **Example usage:**
@@ -117,7 +119,7 @@ Add John Smith as a contact with email john.smith@example.com
 
 ### freeagent_list_invoices
 
-Lists invoices with filtering options and pagination.
+Lists invoices with filtering options and pagination. **Read-only** — suitable for event-based watches.
 
 **Parameters:**
 - `page` (number, default: 1): Page number for pagination
@@ -125,7 +127,9 @@ Lists invoices with filtering options and pagination.
 - `view` (string, optional): Filter by status - `all`, `recent_open_or_overdue`, `draft`, `scheduled`, `sent`, `overdue`
 - `contact` (string, optional): Filter by contact URL or ID
 - `project` (string, optional): Filter by project URL or ID
-- `sort` (string, optional): Sort by field - `created_at`, `updated_at`, `dated_on`, `due_on` (prefix with `-` for descending)
+- `updated_since` (string, optional): ISO timestamp change cursor (prefer for watches)
+- `days_back` (number, optional): Relative alternative to `updated_since` (1–365)
+- `sort` (string, optional): Sort by field - `created_at`, `updated_at`, `dated_on`, `due_on` (prefix with `-` for descending; defaults to `-updated_at` when change filters are set)
 - `response_format` (string, default: "markdown"): Output format
 
 **Example usage:**
@@ -431,14 +435,17 @@ On HTTP 429 the server returns an error that includes FreeAgent's `Retry-After` 
 
 ### freeagent_list_expenses
 
-Lists expenses including regular expenses and mileage claims.
+Lists expenses including regular expenses and mileage claims. **Read-only** — suitable for event-based watches.
 
 **Parameters:**
 - `page` (number, default: 1): Page number for pagination
 - `per_page` (number, default: 25, max: 100): Items per page
 - `view` (string, optional): Filter by view - `recent`, `awaiting_receipt`, `all`
-- `from_date` (string, optional): Filter from date in YYYY-MM-DD format
+- `from_date` (string, optional): Filter by dated_on from date in YYYY-MM-DD format (prefer `updated_since` for watches)
 - `to_date` (string, optional): Filter to date in YYYY-MM-DD format
+- `updated_since` (string, optional): ISO timestamp change cursor
+- `days_back` (number, optional): Relative alternative to `updated_since` (1–365)
+- `sort` (string, optional): Client-side sort — `updated_at`, `-updated_at`, `dated_on`, `-dated_on`
 - `response_format` (string, default: "markdown"): Output format
 
 **Example usage:**
@@ -604,16 +611,19 @@ Log a Travel expense against project 123
 
 ### freeagent_list_timeslips
 
-Lists time tracking entries with filtering and pagination.
+Lists time tracking entries with filtering and pagination. **Read-only** — suitable for event-based watches.
 
 **Parameters:**
 - `page` (number, default: 1): Page number for pagination
 - `per_page` (number, default: 25, max: 100): Items per page
-- `from_date` (string, optional): Filter from date in YYYY-MM-DD format
+- `from_date` (string, optional): Filter by dated_on from date (prefer `updated_since` for watches)
 - `to_date` (string, optional): Filter to date in YYYY-MM-DD format
+- `updated_since` (string, optional): ISO timestamp change cursor
+- `days_back` (number, optional): Relative alternative to `updated_since` (1–365)
 - `view` (string, optional): Filter by view - `all`, `unbilled`, `running`
 - `user` (string, optional): Filter by user URL or ID
 - `project` (string, optional): Filter by project URL or ID
+- `sort` (string, optional): Client-side sort — `updated_at`, `-updated_at`, `dated_on`, `-dated_on`
 - `response_format` (string, default: "markdown"): Output format
 
 **Example usage:**
@@ -739,15 +749,18 @@ What's the sort code for account X?
 
 ### freeagent_list_bank_transactions
 
-Lists bank transactions for a specific bank account with pagination and filtering.
+Lists bank transactions with pagination and filtering. **Read-only** (`readOnlyHint: true`) — safe for event-based MCP watches.
 
 **Parameters:**
-- `bank_account` (string, required): Bank account URL or ID to list transactions for
+- `bank_account` (string, optional): Bank account URL or ID. **Omit** with `updated_since` / `days_back` / `from_date` to fan out across all accounts in one watch
 - `page` (number, default: 1): Page number for pagination
 - `per_page` (number, default: 25, max: 100): Items per page
 - `from_date` (string, optional): Filter from date in YYYY-MM-DD format
 - `to_date` (string, optional): Filter to date in YYYY-MM-DD format
-- `view` (string, optional): Filter by explanation status - `all`, `unexplained`
+- `updated_since` (string, optional): ISO 8601 timestamp (e.g. `2026-12-02T06:00:00Z`) passed through to FreeAgent — prefer this for change-detection polls
+- `days_back` (number, optional): Relative alternative to `updated_since` (1–365). Ignored when `updated_since` is set
+- `view` (string, optional): `all`, `unexplained`, `explained`, `manual`, `imported`, `marked_for_review`
+- `sort` (string, optional): Client-side sort of the page — `updated_at`, `-updated_at`, `dated_on`, `-dated_on`. Defaults to `-updated_at` when change filters are set
 - `response_format` (string, default: "markdown"): Output format
 
 **Example usage:**
@@ -756,9 +769,10 @@ Show transactions for bank account 123
 List unexplained transactions
 Show January transactions for account 456
 Which transactions need explaining?
+Poll transactions updated since 2026-12-02T06:00:00Z across all accounts
 ```
 
-**Returns:** List of transactions with dates, amounts, descriptions, and explanation status. Unexplained transactions are marked with ⚠️, explained with ✓.
+**Returns:** List of transactions with dates, amounts, descriptions, `updated_at`, `bank_account`, and explanation status. JSON includes `watch.suggested_next_updated_since`. Unexplained transactions are marked with ⚠️, explained with ✓.
 
 **Bank Reconciliation Workflow:**
 1. List transactions with `view="unexplained"` to find items needing attention
@@ -790,12 +804,15 @@ Does this transaction need explaining?
 
 ### freeagent_list_bank_transaction_explanations
 
-Lists bank transaction explanations showing how transactions were categorized or linked to invoices, bills, or transfers.
+Lists bank transaction explanations showing how transactions were categorized or linked to invoices, bills, or transfers. **Read-only** (`readOnlyHint: true`) — designed for event-based MCP watches (e.g. Grok Bot).
 
 **Parameters:**
-- `bank_account` (string, optional): Filter by bank account URL or ID
-- `from_date` (string, optional): Filter from date in YYYY-MM-DD format
-- `to_date` (string, optional): Filter to date in YYYY-MM-DD format
+- `bank_account` (string, optional): Filter by bank account URL or ID. **Omit** to cover Monzo, Starling, and any later accounts in one watch; each row still includes `bank_account`
+- `from_date` / `to_date` (string, optional): Filter by `dated_on` (YYYY-MM-DD only). Not a change cursor — prefer `updated_since` for watches
+- `updated_since` (string, optional): Full ISO timestamp (e.g. `2026-12-02T06:00:00Z`) passed straight through to FreeAgent. Best option for drifting-free polls of new and edited explanations
+- `days_back` (number, optional): Relative alternative to `updated_since` (1–365). Ignored when `updated_since` is set
+- `sort` (string, optional): `updated_at`, `-updated_at`, `dated_on`, `-dated_on`. Defaults to `-updated_at` (newest first) when change filters are set so recent rows are not buried past the page limit
+- `include_bank_transaction` (boolean, optional): When true, hydrate `bank_transaction_description` from the linked bank transaction (recommended for small `updated_since` windows)
 - `page` (number, default: 1): Page number for pagination
 - `per_page` (number, default: 25, max: 100): Items per page
 - `response_format` (string, default: "markdown"): Output format
@@ -805,9 +822,12 @@ Lists bank transaction explanations showing how transactions were categorized or
 Show all bank transaction explanations
 List explanations for account 123
 Show explanations from January
+Watch explanations updated since 2026-12-02T06:00:00Z across all accounts
 ```
 
-**Returns:** List of explanations with dates, amounts, descriptions, categorization details, and review status. Each row reports `has_attachment`, `attachment_count`, and an `attachments` array of `{ url }` refs. FreeAgent's `2026-09-01` API only embeds URLs on the explanation itself — use `freeagent_list_bank_transaction_explanation_attachments` or `freeagent_get_bank_transaction_explanation` for file name / size / type. **One** list call still tells you which transactions need a receipt.
+**Watch pattern:** call with `updated_since` (store the previous poll time), omit `bank_account`, `per_page=100`, and optionally `include_bank_transaction=true`. Advance the cursor using `watch.suggested_next_updated_since` from the JSON response (max `updated_at` on the page), or your poll wall-clock.
+
+**Returns:** List of explanations with `url`, `dated_on`, `description`, `gross_value`, `category`, `marked_for_review`, `has_attachment`, `attachment_count`, attachment URL refs, plus **`updated_at`**, **`receipt_reference`** (always present; empty string when unset), **`bank_account`**, and optionally **`bank_transaction_description`**. FreeAgent's `2026-09-01` API only embeds attachment URLs on the explanation itself — use `freeagent_list_bank_transaction_explanation_attachments` or `freeagent_get_bank_transaction_explanation` for file name / size / type.
 
 ---
 
@@ -1202,16 +1222,18 @@ What tax rate applies to category X?
 
 ### freeagent_list_bills
 
-Lists supplier bills with filtering and pagination.
+Lists supplier bills with filtering and pagination. **Read-only** — suitable for event-based watches.
 
 **Parameters:**
 - `page` (number, default: 1): Page number for pagination
 - `per_page` (number, default: 25, max: 100): Items per page
 - `view` (string, optional): Filter by status - `recent`, `open`, `overdue`, `paid`, `all`
 - `contact` (string, optional): Filter by contact (supplier) URL or ID
-- `from_date` (string, optional): Filter bills dated on or after this date (YYYY-MM-DD)
+- `from_date` (string, optional): Filter bills dated on or after this date (YYYY-MM-DD). Prefer `updated_since` for watches
 - `to_date` (string, optional): Filter bills dated on or before this date (YYYY-MM-DD)
-- `sort` (string, optional): Sort by `created_at`, `updated_at`, `dated_on`, `due_on` (prefix with `-` for descending)
+- `updated_since` (string, optional): ISO timestamp change cursor
+- `days_back` (number, optional): Relative alternative to `updated_since` (1–365)
+- `sort` (string, optional): Sort by `created_at`, `updated_at`, `dated_on`, `due_on` (prefix with `-` for descending; defaults to `-updated_at` when change filters are set)
 - `response_format` (string, default: "markdown"): Output format
 
 **Example usage:**
@@ -1272,7 +1294,7 @@ Create a bill from supplier's invoice SUP-99 dated today
 
 ### freeagent_list_estimates
 
-Lists estimates (quotes) with filtering and pagination.
+Lists estimates (quotes) with filtering and pagination. **Read-only** — suitable for event-based watches.
 
 **Parameters:**
 - `page` (number, default: 1): Page number for pagination
@@ -1280,7 +1302,9 @@ Lists estimates (quotes) with filtering and pagination.
 - `view` (string, optional): Filter by status - `all`, `draft`, `sent`, `approved`, `rejected`, `cancelled`, `invoiced`
 - `contact` (string, optional): Filter by contact URL or ID
 - `project` (string, optional): Filter by project URL or ID
-- `sort` (string, optional): Sort by `created_at`, `updated_at`, `dated_on` (prefix with `-` for descending)
+- `updated_since` (string, optional): ISO timestamp change cursor
+- `days_back` (number, optional): Relative alternative to `updated_since` (1–365)
+- `sort` (string, optional): Sort by `created_at`, `updated_at`, `dated_on` (prefix with `-` for descending; defaults to `-updated_at` when change filters are set)
 - `response_format` (string, default: "markdown"): Output format
 
 **Example usage:**

@@ -26,6 +26,24 @@ export const ResponseFormatSchema = z.nativeEnum(ResponseFormat)
   .default(ResponseFormat.MARKDOWN)
   .describe("Output format: 'markdown' for human-readable or 'json' for machine-readable");
 
+/** ISO change cursor for FreeAgent updated_since filters (event-based MCP watches). */
+export const UpdatedSinceSchema = z.string()
+  .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/)
+  .optional()
+  .describe(
+    "ISO 8601 timestamp (e.g. 2026-12-02T06:00:00Z). Passed through to FreeAgent as updated_since so each poll returns only new/edited rows. Prefer this over from_date for event-based watches."
+  );
+
+/** Relative alternative when the caller cannot store an absolute ISO cursor. */
+export const DaysBackSchema = z.number()
+  .int()
+  .min(1)
+  .max(365)
+  .optional()
+  .describe(
+    "Relative alternative to updated_since: include rows updated in the last N days. Ignored when updated_since is set."
+  );
+
 // Tool-search schemas (meta-tools used when FREEAGENT_TOOL_SEARCH=true)
 export const SearchToolsInputSchema = z.object({
   query: z.string()
@@ -56,9 +74,22 @@ export const CallToolInputSchema = z.object({
 export const ListContactsInputSchema = z.object({
   page: PaginationSchema.shape.page,
   per_page: PaginationSchema.shape.per_page,
-  sort: z.enum(["created_at", "updated_at", "first_name", "last_name", "organisation_name"])
+  updated_since: UpdatedSinceSchema,
+  days_back: DaysBackSchema,
+  sort: z.enum([
+    "created_at",
+    "updated_at",
+    "first_name",
+    "last_name",
+    "organisation_name",
+    "-created_at",
+    "-updated_at",
+    "-first_name",
+    "-last_name",
+    "-organisation_name"
+  ])
     .optional()
-    .describe("Field to sort by"),
+    .describe("Field to sort by (prefix with '-' for descending). Defaults to -updated_at when change filters are set."),
   response_format: ResponseFormatSchema
 }).strict();
 
@@ -95,9 +126,20 @@ export const ListInvoicesInputSchema = z.object({
     .describe("Filter invoices by status view"),
   contact: z.string().optional().describe("Filter by contact URL or ID"),
   project: z.string().optional().describe("Filter by project URL or ID"),
-  sort: z.enum(["created_at", "updated_at", "dated_on", "due_on"])
+  updated_since: UpdatedSinceSchema,
+  days_back: DaysBackSchema,
+  sort: z.enum([
+    "created_at",
+    "updated_at",
+    "dated_on",
+    "due_on",
+    "-created_at",
+    "-updated_at",
+    "-dated_on",
+    "-due_on"
+  ])
     .optional()
-    .describe("Field to sort by (prefix with '-' for descending)"),
+    .describe("Field to sort by (prefix with '-' for descending). Defaults to -updated_at when change filters are set."),
   response_format: ResponseFormatSchema
 }).strict();
 
@@ -152,11 +194,16 @@ export const ListExpensesInputSchema = z.object({
   from_date: z.string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional()
-    .describe("Filter expenses from this date (YYYY-MM-DD)"),
+    .describe("Filter expenses by dated_on from this date (YYYY-MM-DD). Prefer updated_since for watches."),
   to_date: z.string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional()
-    .describe("Filter expenses to this date (YYYY-MM-DD)"),
+    .describe("Filter expenses by dated_on to this date (YYYY-MM-DD)"),
+  updated_since: UpdatedSinceSchema,
+  days_back: DaysBackSchema,
+  sort: z.enum(["updated_at", "-updated_at", "dated_on", "-dated_on"])
+    .optional()
+    .describe("Client-side sort of the returned page. Defaults to -updated_at when change filters are set."),
   response_format: ResponseFormatSchema
 }).strict();
 
@@ -456,13 +503,19 @@ export const ListTasksInputSchema = z.object({
   project: z.string()
     .optional()
     .describe("Filter by project URL or ID"),
-  updated_since: z.string()
-    .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/)
+  updated_since: UpdatedSinceSchema,
+  days_back: DaysBackSchema,
+  sort: z.enum([
+    "name",
+    "project",
+    "billing_rate",
+    "created_at",
+    "updated_at",
+    "-created_at",
+    "-updated_at"
+  ])
     .optional()
-    .describe("Filter tasks updated since this timestamp (ISO 8601)"),
-  sort: z.enum(["name", "project", "billing_rate", "created_at", "updated_at"])
-    .optional()
-    .describe("Field to sort by"),
+    .describe("Field to sort by. Defaults to -updated_at when change filters are set."),
   response_format: ResponseFormatSchema
 }).strict();
 
@@ -524,8 +577,10 @@ export const GetBankAccountInputSchema = z.object({
 // Bank transaction schemas
 export const ListBankTransactionsInputSchema = z.object({
   bank_account: z.string()
-    .min(1)
-    .describe("Bank account URL or ID to list transactions for"),
+    .optional()
+    .describe(
+      "Bank account URL or ID. Omit with updated_since/days_back to fan out across all accounts in one watch (each row still includes bank_account)."
+    ),
   page: PaginationSchema.shape.page,
   per_page: PaginationSchema.shape.per_page,
   from_date: z.string()
@@ -536,9 +591,16 @@ export const ListBankTransactionsInputSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional()
     .describe("Filter transactions to this date (YYYY-MM-DD)"),
-  view: z.enum(["all", "unexplained"])
+  updated_since: UpdatedSinceSchema,
+  days_back: DaysBackSchema,
+  view: z.enum(["all", "unexplained", "explained", "manual", "imported", "marked_for_review"])
     .optional()
     .describe("Filter transactions by view"),
+  sort: z.enum(["updated_at", "-updated_at", "dated_on", "-dated_on"])
+    .optional()
+    .describe(
+      "Client-side sort of the returned page. Default -updated_at (newest first) when updated_since or days_back is set; otherwise FreeAgent order."
+    ),
   response_format: ResponseFormatSchema
 }).strict();
 
@@ -556,11 +618,13 @@ export const ListTimeslipsInputSchema = z.object({
   from_date: z.string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional()
-    .describe("Filter timeslips from this date (YYYY-MM-DD)"),
+    .describe("Filter timeslips by dated_on from this date (YYYY-MM-DD). Prefer updated_since for watches."),
   to_date: z.string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional()
-    .describe("Filter timeslips to this date (YYYY-MM-DD)"),
+    .describe("Filter timeslips by dated_on to this date (YYYY-MM-DD)"),
+  updated_since: UpdatedSinceSchema,
+  days_back: DaysBackSchema,
   view: z.enum(["all", "unbilled", "running"])
     .optional()
     .describe("Filter timeslips by view"),
@@ -570,6 +634,9 @@ export const ListTimeslipsInputSchema = z.object({
   project: z.string()
     .optional()
     .describe("Filter by project URL or ID"),
+  sort: z.enum(["updated_at", "-updated_at", "dated_on", "-dated_on"])
+    .optional()
+    .describe("Client-side sort of the returned page. Defaults to -updated_at when change filters are set."),
   response_format: ResponseFormatSchema
 }).strict();
 
@@ -604,15 +671,29 @@ export const CreateTimeslipInputSchema = z.object({
 export const ListBankTransactionExplanationsInputSchema = z.object({
   bank_account: z.string()
     .optional()
-    .describe("Filter by bank account URL or ID"),
+    .describe(
+      "Optional filter by bank account URL or ID. Omit to list across all accounts in one call (each row includes bank_account)."
+    ),
   from_date: z.string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional()
-    .describe("Filter explanations from this date (YYYY-MM-DD)"),
+    .describe("Filter explanations by dated_on from this date (YYYY-MM-DD). Not a change cursor — prefer updated_since for watches."),
   to_date: z.string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional()
-    .describe("Filter explanations to this date (YYYY-MM-DD)"),
+    .describe("Filter explanations by dated_on to this date (YYYY-MM-DD)"),
+  updated_since: UpdatedSinceSchema,
+  days_back: DaysBackSchema,
+  sort: z.enum(["updated_at", "-updated_at", "dated_on", "-dated_on"])
+    .optional()
+    .describe(
+      "Sort returned rows. Default -updated_at (newest first) so recent changes are not buried past the page limit. FreeAgent has no sort param for this endpoint; sorting is applied client-side to the fetched page (or merged multi-account set)."
+    ),
+  include_bank_transaction: z.boolean()
+    .optional()
+    .describe(
+      "When true, hydrate each row with bank_transaction_description from the linked bank transaction. Recommended for small change-detection windows (updated_since / days_back). Defaults to false when omitted."
+    ),
   page: PaginationSchema.shape.page,
   per_page: PaginationSchema.shape.per_page,
   response_format: ResponseFormatSchema
@@ -798,14 +879,25 @@ export const ListBillsInputSchema = z.object({
   from_date: z.string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional()
-    .describe("Filter bills dated on or after this date (YYYY-MM-DD)."),
+    .describe("Filter bills dated on or after this date (YYYY-MM-DD). Prefer updated_since for watches."),
   to_date: z.string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional()
     .describe("Filter bills dated on or before this date (YYYY-MM-DD)."),
-  sort: z.enum(["created_at", "updated_at", "dated_on", "due_on"])
+  updated_since: UpdatedSinceSchema,
+  days_back: DaysBackSchema,
+  sort: z.enum([
+    "created_at",
+    "updated_at",
+    "dated_on",
+    "due_on",
+    "-created_at",
+    "-updated_at",
+    "-dated_on",
+    "-due_on"
+  ])
     .optional()
-    .describe("Field to sort by (prefix with '-' for descending)."),
+    .describe("Field to sort by (prefix with '-' for descending). Defaults to -updated_at when change filters are set."),
   response_format: ResponseFormatSchema
 }).strict();
 
@@ -857,9 +949,18 @@ export const ListEstimatesInputSchema = z.object({
     .describe("Filter estimates by status."),
   contact: z.string().optional().describe("Filter by contact URL or ID."),
   project: z.string().optional().describe("Filter by project URL or ID."),
-  sort: z.enum(["created_at", "updated_at", "dated_on"])
+  updated_since: UpdatedSinceSchema,
+  days_back: DaysBackSchema,
+  sort: z.enum([
+    "created_at",
+    "updated_at",
+    "dated_on",
+    "-created_at",
+    "-updated_at",
+    "-dated_on"
+  ])
     .optional()
-    .describe("Field to sort by (prefix with '-' for descending)."),
+    .describe("Field to sort by (prefix with '-' for descending). Defaults to -updated_at when change filters are set."),
   response_format: ResponseFormatSchema
 }).strict();
 

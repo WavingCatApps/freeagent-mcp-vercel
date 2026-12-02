@@ -6,7 +6,10 @@
  */
 
 import type { FreeAgentApiClient } from "../services/api-client.js";
-import type { FreeAgentBankTransactionExplanation } from "../types.js";
+import type {
+  FreeAgentBankTransaction,
+  FreeAgentBankTransactionExplanation
+} from "../types.js";
 import type {
   AttachmentInput,
   ListBankTransactionExplanationsInput,
@@ -25,7 +28,80 @@ import {
   resolveExplanationAttachmentWrites,
   summarizeExplanationAttachmentRefs
 } from "../services/explanation-attachments.js";
+import {
+  buildWatchMeta,
+  mapPool,
+  resolveListSort,
+  resolveUpdatedSince,
+  sortByListOption
+} from "../services/change-detection.js";
 import { resourcePath } from "../utils/resource-path.js";
+
+const BANK_TXN_HYDRATE_CONCURRENCY = 8;
+
+type BankTxnExtras = {
+  bank_transaction_description: string;
+  bank_account: string;
+};
+
+async function hydrateBankTransactionExtras(
+  client: FreeAgentApiClient,
+  explanations: FreeAgentBankTransactionExplanation[]
+): Promise<Map<string, BankTxnExtras>> {
+  const urls = [
+    ...new Set(
+      explanations
+        .map((e) => e.bank_transaction)
+        .filter((u): u is string => typeof u === "string" && u.length > 0)
+    )
+  ];
+  const extras = new Map<string, BankTxnExtras>();
+  await mapPool(urls, BANK_TXN_HYDRATE_CONCURRENCY, async (url) => {
+    try {
+      const path = url.startsWith("http") ? url : `/bank_transactions/${url}`;
+      const response = await client.get<{ bank_transaction: FreeAgentBankTransaction }>(path);
+      const txn = response.data.bank_transaction;
+      extras.set(url, {
+        bank_transaction_description: txn.description ?? "",
+        bank_account: txn.bank_account ?? ""
+      });
+    } catch {
+      extras.set(url, { bank_transaction_description: "", bank_account: "" });
+    }
+  });
+  return extras;
+}
+
+function shapeExplanationListRow(
+  exp: FreeAgentBankTransactionExplanation,
+  bankTxnExtras?: BankTxnExtras
+) {
+  const attachmentSummary = summarizeExplanationAttachmentRefs(exp);
+  const bankAccount =
+    exp.bank_account || bankTxnExtras?.bank_account || "";
+  return {
+    url: exp.url,
+    dated_on: exp.dated_on,
+    description: exp.description,
+    gross_value: exp.gross_value,
+    bank_transaction: exp.bank_transaction,
+    bank_account: bankAccount,
+    bank_transaction_description: bankTxnExtras?.bank_transaction_description ?? "",
+    category: exp.category,
+    ec_status: exp.ec_status,
+    receipt_reference: exp.receipt_reference ?? "",
+    marked_for_review: exp.marked_for_review,
+    paid_invoice: exp.paid_invoice,
+    paid_bill: exp.paid_bill,
+    paid_user: exp.paid_user,
+    transfer_bank_account: exp.transfer_bank_account,
+    created_at: exp.created_at,
+    updated_at: exp.updated_at,
+    has_attachment: attachmentSummary.has_attachment,
+    attachment_count: attachmentSummary.attachment_count,
+    attachments: attachmentSummary.attachments
+  };
+}
 
 function stagedUploadIds(params: {
   attachment?: AttachmentInput;
@@ -48,15 +124,34 @@ async function cleanupStagedUploads(params: {
 }
 
 /**
- * List bank transaction explanations with optional filtering and pagination
+ * List bank transaction explanations with optional filtering and pagination.
+ *
+ * For event-based watches, pass `updated_since` (ISO timestamp) or `days_back`
+ * so each poll returns only new/edited rows. Omit `bank_account` to cover every
+ * account in one call; each row includes `bank_account`, `updated_at`, and
+ * `receipt_reference` (empty string when unset).
  */
 export async function listBankTransactionExplanations(
   client: FreeAgentApiClient,
   params: ListBankTransactionExplanationsInput
 ): Promise<string> {
-  const { page, per_page, bank_account, from_date, to_date, response_format } = params;
+  const {
+    page,
+    per_page,
+    bank_account,
+    from_date,
+    to_date,
+    updated_since,
+    days_back,
+    sort,
+    include_bank_transaction,
+    response_format
+  } = params;
 
-  // Build query parameters
+  const resolvedUpdatedSince = resolveUpdatedSince({ updated_since, days_back });
+  const changeDetection = Boolean(resolvedUpdatedSince);
+  const resolvedSort = resolveListSort(sort, changeDetection);
+
   const queryParams: Record<string, string> = {
     page: page.toString(),
     per_page: per_page.toString()
@@ -65,40 +160,40 @@ export async function listBankTransactionExplanations(
   if (bank_account) queryParams.bank_account = bank_account;
   if (from_date) queryParams.from_date = from_date;
   if (to_date) queryParams.to_date = to_date;
+  if (resolvedUpdatedSince) queryParams.updated_since = resolvedUpdatedSince;
 
   const response = await client.get<{ bank_transaction_explanations: FreeAgentBankTransactionExplanation[] }>(
     "/bank_transaction_explanations",
     queryParams
   );
-  const explanations = response.data.bank_transaction_explanations || [];
+  let explanations = response.data.bank_transaction_explanations || [];
   const pagination = client.parsePaginationHeaders(response.headers);
 
-  // Format response
+  explanations = sortByListOption(explanations, resolvedSort);
+
+  const bankTxnExtras =
+    include_bank_transaction === true
+      ? await hydrateBankTransactionExtras(client, explanations)
+      : undefined;
+
+  const shaped = explanations.map((exp) =>
+    shapeExplanationListRow(
+      exp,
+      bankTxnExtras?.get(exp.bank_transaction)
+    )
+  );
+
   return formatResponse(
     {
-      explanations: explanations.map((exp: FreeAgentBankTransactionExplanation) => {
-        // Under X-Api-Version 2026-09-01, explanations embed attachment URLs
-        // only (no file_name/size). Use list_…_attachments for metadata.
-        const attachmentSummary = summarizeExplanationAttachmentRefs(exp);
-        return {
-          url: exp.url,
-          dated_on: exp.dated_on,
-          description: exp.description,
-          gross_value: exp.gross_value,
-          bank_transaction: exp.bank_transaction,
-          category: exp.category,
-          ec_status: exp.ec_status,
-          receipt_reference: exp.receipt_reference,
-          marked_for_review: exp.marked_for_review,
-          paid_invoice: exp.paid_invoice,
-          paid_bill: exp.paid_bill,
-          paid_user: exp.paid_user,
-          transfer_bank_account: exp.transfer_bank_account,
-          has_attachment: attachmentSummary.has_attachment,
-          attachment_count: attachmentSummary.attachment_count,
-          attachments: attachmentSummary.attachments
-        };
-      }),
+      explanations: shaped,
+      filters: {
+        bank_account: bank_account ?? null,
+        from_date: from_date ?? null,
+        to_date: to_date ?? null,
+        updated_since: resolvedUpdatedSince ?? null,
+        sort: resolvedSort ?? null
+      },
+      watch: buildWatchMeta(shaped, resolvedUpdatedSince),
       pagination: {
         page,
         per_page,
@@ -110,6 +205,11 @@ export async function listBankTransactionExplanations(
     response_format,
     () => {
       const lines: string[] = ["# Bank Transaction Explanations", ""];
+
+      if (resolvedUpdatedSince) {
+        lines.push(`Updated since: ${resolvedUpdatedSince}`);
+        lines.push("");
+      }
 
       if (pagination.totalCount !== undefined) {
         lines.push(
@@ -124,25 +224,29 @@ export async function listBankTransactionExplanations(
         lines.push("");
       }
 
-      if (explanations.length === 0) {
+      if (shaped.length === 0) {
         lines.push("No explanations found matching the criteria.");
         return lines.join("\n");
       }
 
-      for (const exp of explanations) {
+      for (const exp of shaped) {
         const id = extractIdFromUrl(exp.url);
-        const amount = parseFloat(exp.gross_value || '0');
+        const amount = parseFloat(exp.gross_value || "0");
         const amountStr = amount >= 0 ? `+${amount}` : `${amount}`;
-        const desc = exp.description || 'No description';
-        const reviewStatus = exp.marked_for_review ? ' ⚠️ NEEDS REVIEW' : '';
-
-        const attachmentSummary = summarizeExplanationAttachmentRefs(exp);
-        const receiptNote = attachmentSummary.has_attachment
-          ? ` [${attachmentSummary.attachment_count} attachment(s)]`
+        const desc = exp.description || "No description";
+        const reviewStatus = exp.marked_for_review ? " ⚠️ NEEDS REVIEW" : "";
+        const receiptNote = exp.has_attachment
+          ? ` [${exp.attachment_count} attachment(s)]`
           : " [no receipt]";
 
         lines.push(`## ${exp.dated_on} - ${amountStr}${reviewStatus} (ID: ${id})`);
         lines.push(`${desc}${receiptNote}`);
+        if (exp.bank_transaction_description) {
+          lines.push(`Bank description: ${exp.bank_transaction_description}`);
+        }
+        if (exp.bank_account) lines.push(`Bank account: ${exp.bank_account}`);
+        if (exp.updated_at) lines.push(`Updated: ${exp.updated_at}`);
+        if (exp.receipt_reference) lines.push(`Receipt ref: ${exp.receipt_reference}`);
         if (exp.category) lines.push(`Category: ${exp.category}`);
         if (exp.paid_invoice) lines.push(`Paid Invoice: ${exp.paid_invoice}`);
         if (exp.paid_bill) lines.push(`Paid Bill: ${exp.paid_bill}`);

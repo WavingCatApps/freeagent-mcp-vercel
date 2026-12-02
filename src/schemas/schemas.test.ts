@@ -6,6 +6,7 @@ import {
   CreateContactInputSchema,
   CreateInvoiceInputSchema,
   ListExpensesInputSchema,
+  ListBankTransactionExplanationsInputSchema,
   AttachmentSchema,
   PrepareAttachmentUploadInputSchema,
 } from "./index.js";
@@ -159,6 +160,30 @@ describe("ListExpensesInputSchema", () => {
     expect(() =>
       ListExpensesInputSchema.parse({ from_date: "01-01-2024" })
     ).toThrow();
+  });
+});
+
+describe("ListBankTransactionExplanationsInputSchema", () => {
+  it("accepts ISO updated_since and optional bank_account", () => {
+    const result = ListBankTransactionExplanationsInputSchema.parse({
+      updated_since: "2026-12-02T06:00:00Z",
+      include_bank_transaction: true,
+      sort: "-updated_at",
+    });
+    expect(result.updated_since).toBe("2026-12-02T06:00:00Z");
+    expect(result.bank_account).toBeUndefined();
+    expect(result.include_bank_transaction).toBe(true);
+  });
+
+  it("rejects a date-only updated_since", () => {
+    expect(() =>
+      ListBankTransactionExplanationsInputSchema.parse({ updated_since: "2026-12-02" })
+    ).toThrow();
+  });
+
+  it("accepts days_back", () => {
+    const result = ListBankTransactionExplanationsInputSchema.parse({ days_back: 14 });
+    expect(result.days_back).toBe(14);
   });
 });
 

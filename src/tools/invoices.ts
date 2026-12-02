@@ -7,6 +7,7 @@ import { ResponseFormat } from "../constants.js";
 import type { FreeAgentContact, FreeAgentInvoice } from "../types.js";
 import type { ToolContext } from "./register.js";
 import { formatDate, formatCurrency, formatResponse, truncateIfNeeded, createPaginationMetadata, computeDiscountAmount, extractIdFromUrl } from "../services/formatter.js";
+import { applyChangeDetectionQuery, buildWatchMeta } from "../services/change-detection.js";
 import { resourcePath, resourceId } from "../utils/resource-path.js";
 import type {
   ListInvoicesInput,
@@ -50,9 +51,11 @@ export async function listInvoices(
       : `https://api.freeagent.com/v2/projects/${params.project}`;
   }
 
-  if (params.sort) {
-    queryParams.sort = params.sort;
-  }
+  const { resolvedUpdatedSince, resolvedSort } = applyChangeDetectionQuery(
+    queryParams,
+    params,
+    { passSortToApi: true }
+  );
 
   const response = await client.get<{ invoices: FreeAgentInvoice[] }>(
     "/invoices",
@@ -65,6 +68,11 @@ export async function listInvoices(
   const formattedResponse = formatResponse(
     {
       invoices,
+      filters: {
+        updated_since: resolvedUpdatedSince ?? null,
+        sort: resolvedSort ?? null
+      },
+      watch: buildWatchMeta(invoices, resolvedUpdatedSince),
       pagination: {
         page: params.page,
         per_page: params.per_page,
@@ -76,6 +84,10 @@ export async function listInvoices(
     params.response_format,
     () => {
       const lines: string[] = ["# FreeAgent Invoices", ""];
+
+      if (resolvedUpdatedSince) {
+        lines.push(`Updated since: ${resolvedUpdatedSince}`, "");
+      }
 
       if (params.view) {
         lines.push(`**View**: ${params.view}`, "");
