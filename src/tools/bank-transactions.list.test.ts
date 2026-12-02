@@ -36,7 +36,7 @@ describe("listBankTransactionExplanations change detection", () => {
           {
             url: "https://api.freeagent.com/v2/bank_transaction_explanations/1",
             bank_transaction: "https://api.freeagent.com/v2/bank_transactions/1",
-            bank_account: "https://api.freeagent.com/v2/bank_accounts/monzo",
+            bank_account: "https://api.freeagent.com/v2/bank_accounts/1",
             dated_on: "2019-01-01",
             gross_value: "-1.00",
             description: "Old",
@@ -46,7 +46,7 @@ describe("listBankTransactionExplanations change detection", () => {
           {
             url: "https://api.freeagent.com/v2/bank_transaction_explanations/2",
             bank_transaction: "https://api.freeagent.com/v2/bank_transactions/2",
-            bank_account: "https://api.freeagent.com/v2/bank_accounts/starling",
+            bank_account: "https://api.freeagent.com/v2/bank_accounts/1",
             dated_on: "2026-12-01",
             gross_value: "-2.00",
             description: "Recent",
@@ -72,7 +72,8 @@ describe("listBankTransactionExplanations change detection", () => {
       "/bank_transaction_explanations",
       expect.objectContaining({
         bank_account: "702886",
-        updated_since: "2026-12-02T06:00:00Z"
+        updated_since: "2026-12-02T06:00:00Z",
+        per_page: "100"
       })
     );
 
@@ -97,6 +98,75 @@ describe("listBankTransactionExplanations change detection", () => {
     expect(parsed.explanations[0]?.receipt_reference).toBe("R-9");
     expect(parsed.explanations[1]?.receipt_reference).toBe("");
     expect(parsed.watch.suggested_next_updated_since).toBe("2026-12-02T05:00:00.000Z");
+  });
+
+  it("single-account newest-first sorts the full change window before paging", async () => {
+    // FreeAgent returns oldest-first: 13 rows, oldest first. Page size 10 must
+    // still surface the 3 newest on page 1 after local sort.
+    const rows = Array.from({ length: 13 }, (_, i) => {
+      const n = i + 1;
+      const day = String(n).padStart(2, "0");
+      return {
+        url: `https://api.freeagent.com/v2/bank_transaction_explanations/${n}`,
+        bank_transaction: `https://api.freeagent.com/v2/bank_transactions/${n}`,
+        bank_account: "https://api.freeagent.com/v2/bank_accounts/1",
+        dated_on: `2026-11-${day}`,
+        gross_value: "-1.00",
+        description: `Row ${n}`,
+        updated_at: `2026-11-${day}T12:00:00.000Z`,
+        attachments: []
+      };
+    });
+
+    get.mockResolvedValueOnce({
+      data: { bank_transaction_explanations: rows },
+      headers: { "x-total-count": "13" }
+    });
+
+    const page1 = JSON.parse(
+      await listBankTransactionExplanations(client, {
+        page: 1,
+        per_page: 10,
+        bank_account: "1",
+        updated_since: "2026-11-01T00:00:00Z",
+        response_format: ResponseFormat.JSON
+      })
+    ) as {
+      explanations: Array<{ url: string; updated_at?: string }>;
+      pagination: { total_count?: number; has_more: boolean; next_page?: number };
+    };
+
+    expect(page1.pagination.total_count).toBe(13);
+    expect(page1.pagination.has_more).toBe(true);
+    expect(page1.pagination.next_page).toBe(2);
+    expect(page1.explanations).toHaveLength(10);
+    expect(page1.explanations[0]?.url).toBe(
+      "https://api.freeagent.com/v2/bank_transaction_explanations/13"
+    );
+    expect(page1.explanations[9]?.url).toBe(
+      "https://api.freeagent.com/v2/bank_transaction_explanations/4"
+    );
+
+    get.mockResolvedValueOnce({
+      data: { bank_transaction_explanations: rows },
+      headers: { "x-total-count": "13" }
+    });
+
+    const page2 = JSON.parse(
+      await listBankTransactionExplanations(client, {
+        page: 2,
+        per_page: 10,
+        bank_account: "1",
+        updated_since: "2026-11-01T00:00:00Z",
+        response_format: ResponseFormat.JSON
+      })
+    ) as { explanations: Array<{ url: string }> };
+
+    expect(page2.explanations.map((e) => e.url)).toEqual([
+      "https://api.freeagent.com/v2/bank_transaction_explanations/3",
+      "https://api.freeagent.com/v2/bank_transaction_explanations/2",
+      "https://api.freeagent.com/v2/bank_transaction_explanations/1"
+    ]);
   });
 
   it("fans out across accounts when bank_account is omitted and soft-fails one account", async () => {

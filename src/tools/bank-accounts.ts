@@ -287,15 +287,27 @@ export async function listBankTransactions(
     hasMore = start + per_page < sorted.length;
     nextPage = hasMore ? page + 1 : undefined;
   } else {
+    // Same as explanations: FreeAgent is oldest-first. When sorting newest-first
+    // for change polls, collect the full filtered window before slicing pages.
+    const needsFullWindowSort = Boolean(resolvedSort);
     const result = await fetchBankTransactionsForAccount(client, bank_account!, baseQuery, {
-      page,
-      perPage: per_page,
-      fetchAllPages: false
+      page: needsFullWindowSort ? 1 : page,
+      perPage: needsFullWindowSort ? 100 : per_page,
+      fetchAllPages: needsFullWindowSort
     });
-    transactions = sortByListOption(result.transactions, resolvedSort);
-    totalCount = result.totalCount;
-    hasMore = result.hasMore;
-    nextPage = hasMore ? page + 1 : undefined;
+    if (needsFullWindowSort) {
+      const sorted = sortByListOption(result.transactions, resolvedSort);
+      totalCount = sorted.length;
+      const start = (page - 1) * per_page;
+      transactions = sorted.slice(start, start + per_page);
+      hasMore = start + per_page < sorted.length;
+      nextPage = hasMore ? page + 1 : undefined;
+    } else {
+      transactions = result.transactions;
+      totalCount = result.totalCount;
+      hasMore = result.hasMore;
+      nextPage = hasMore ? page + 1 : undefined;
+    }
   }
 
   const shaped = transactions.map(shapeBankTransactionListRow);
