@@ -303,7 +303,8 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "freeagent_create_bill",
     title: "Create FreeAgent Bill",
-    description: "Create a new supplier bill in FreeAgent. Used to record money owed to suppliers.",
+    description:
+      "Create a new supplier bill in FreeAgent. Bill items need total_value (gross) or total_value_ex_tax (net) — not unit price — and sales_tax_rate as a percentage (e.g. '20'). Optional attachment via path, upload_id, or data.",
     inputSchema: CreateBillInputSchema.shape,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     handler: createBill,

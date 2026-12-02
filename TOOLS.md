@@ -1268,9 +1268,10 @@ Creates a new supplier bill to record money owed.
 - `bill_items` (array): Line items, each containing:
   - `category` (string): Category URL or nominal code
   - `description` (string, optional): Line description
-  - `price` (string): Unit price
-  - `quantity` (string): Quantity
-  - `sales_tax_rate` (string, optional): e.g. `"0.20"` for 20%
+  - `total_value` (string, optional): Gross amount including tax — provide this **or** `total_value_ex_tax` (FreeAgent does not accept a unit `price`)
+  - `total_value_ex_tax` (string, optional): Net amount excluding tax
+  - `quantity` (string, optional): Defaults to 1
+  - `sales_tax_rate` (string, optional): Percentage string, e.g. `"20"` or `"20.0"`. Fractions like `"0.20"` are converted to percent.
 
 **Optional:**
 - `due_on` (string): Due date (YYYY-MM-DD)
@@ -1279,6 +1280,7 @@ Creates a new supplier bill to record money owed.
 - `comments` (string): Internal comments
 - `payment_terms_in_days` (number)
 - `ec_status` (string): Defaults to `"UK/Non-EC"`
+- `attachment` (object): Supplier invoice/receipt file — `path`, `upload_id` (from `freeagent_prepare_attachment_upload`), or inline `data` (+ `file_name` / `content_type`)
 
 **Example usage:**
 ```
@@ -1287,6 +1289,23 @@ Create a bill from supplier's invoice SUP-99 dated today
 ```
 
 **Returns:** Success message with bill ID, date, total, reference, contact, and URL.
+
+---
+
+### freeagent_update_bill
+
+Updates an existing supplier bill, including line items and attachment.
+
+**Parameters:**
+- `bill_id` (string, required): Bill ID or URL
+- `contact`, `dated_on`, `due_on`, `reference`, `currency`, `comments`, `payment_terms_in_days`, `ec_status` (optional)
+- `bill_items` (array, optional): Each item may include:
+  - `url` (string): Existing bill-item URL to update/delete; use `""` to create a new line
+  - `category`, `description`, `total_value`, `total_value_ex_tax`, `quantity`, `sales_tax_rate`
+  - `_destroy` (boolean|1): With `url`, deletes that line
+- `attachment` (object, optional): Same shape as create (`path` / `upload_id` / `data`)
+
+**Returns:** Success message with bill ID, total, and URL.
 
 ---
 

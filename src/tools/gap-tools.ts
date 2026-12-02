@@ -172,7 +172,8 @@ export const gapToolDefinitions: ToolDefinition[] = [
   {
     name: "freeagent_update_bill",
     title: "FreeAgent Update Bill",
-    description: "Update an existing supplier bill.",
+    description:
+      "Update an existing supplier bill. To edit line items include each item's url (from freeagent_get_bill); use url '' to add a line or url + _destroy to remove one. Amounts use total_value / total_value_ex_tax; sales_tax_rate is a percentage. Optional attachment via path, upload_id, or data.",
     inputSchema: UpdateBillInputSchema.shape,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     handler: updateBill,

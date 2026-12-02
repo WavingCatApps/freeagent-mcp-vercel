@@ -1,7 +1,7 @@
 /**
  * Bill Management Tools
  *
- * Supplier bills — list, get, create. Pairs with bank_transaction_explanations
+ * Supplier bills — list, get, create, update. Pairs with bank_transaction_explanations
  * for the AP side of reconciliation.
  */
 
@@ -17,6 +17,9 @@ import type {
 import { formatResponse, createPaginationMetadata, extractIdFromUrl } from "../services/formatter.js";
 import { applyChangeDetectionQuery, buildWatchMeta } from "../services/change-detection.js";
 import { resourcePath } from "../utils/resource-path.js";
+import { mapBillItemsForApi } from "../services/bill-items.js";
+import { buildAttachmentPayload } from "../services/attachment-payload.js";
+import { cleanupStagedAttachment } from "../services/attachment-staging.js";
 
 export async function listBills(
   client: FreeAgentApiClient,
@@ -127,10 +130,24 @@ export async function getBill(
       if (bill.due_on) lines.push(`- **Due**: ${bill.due_on}`);
       if (bill.paid_value) lines.push(`- **Paid**: ${bill.paid_value}`);
       if (bill.due_value) lines.push(`- **Outstanding**: ${bill.due_value}`);
+      if (bill.attachment?.file_name) {
+        lines.push(`- **Attachment**: ${bill.attachment.file_name}`);
+      }
       if (bill.bill_items && bill.bill_items.length > 0) {
         lines.push("", "## Line items");
         for (const item of bill.bill_items) {
-          lines.push(`- ${item.description ?? ""} (${item.category ?? ""}): ${item.quantity ?? ""} × ${item.price ?? ""}`);
+          const amount =
+            item.total_value !== undefined
+              ? `gross ${item.total_value}`
+              : item.total_value_ex_tax !== undefined
+                ? `net ${item.total_value_ex_tax}`
+                : "amount unknown";
+          const qty = item.quantity ? ` × ${item.quantity}` : "";
+          const tax = item.sales_tax_rate ? `, tax ${item.sales_tax_rate}%` : "";
+          const id = item.url ? ` (${extractIdFromUrl(item.url)})` : "";
+          lines.push(
+            `- ${item.description ?? "Line"}${id} (${item.category ?? ""}): ${amount}${qty}${tax}`
+          );
         }
       }
       return lines.join("\n");
@@ -146,7 +163,7 @@ export async function createBill(
     contact: params.contact,
     dated_on: params.dated_on,
     ec_status: params.ec_status ?? "UK/Non-EC",
-    bill_items: params.bill_items,
+    bill_items: mapBillItemsForApi(params.bill_items, { requireAmount: true }),
   };
   if (params.due_on) payload.due_on = params.due_on;
   if (params.reference) payload.reference = params.reference;
@@ -155,13 +172,20 @@ export async function createBill(
   if (params.payment_terms_in_days !== undefined) {
     payload.payment_terms_in_days = params.payment_terms_in_days;
   }
+  if (params.attachment) {
+    payload.attachment = await buildAttachmentPayload(params.attachment);
+  }
 
   const response = await client.post<{ bill: FreeAgentBill }>("/bills", { bill: payload });
+  await cleanupStagedAttachment(params.attachment?.upload_id);
   const bill = response.data.bill;
   const billId = extractIdFromUrl(bill.url);
+  const attachmentInfo = params.attachment
+    ? ` with attachment (${params.attachment.file_name ?? params.attachment.path ?? params.attachment.upload_id ?? "file"})`
+    : "";
 
   return (
-    `✅ Created bill ${billId}\n\n` +
+    `✅ Created bill ${billId}${attachmentInfo}\n\n` +
     `**Date**: ${bill.dated_on}\n` +
     `**Total**: ${bill.currency ?? "GBP"} ${bill.total_value}\n` +
     (bill.reference ? `**Reference**: ${bill.reference}\n` : "") +
@@ -175,15 +199,30 @@ export async function updateBill(
   client: FreeAgentApiClient,
   params: UpdateBillInput
 ): Promise<string> {
-  const { bill_id, ...fields } = params;
+  const { bill_id, attachment, bill_items, ...fields } = params;
   const path = resourcePath(bill_id, "bills");
   const body: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(fields)) {
     if (v !== undefined) body[k] = v;
   }
+  if (bill_items !== undefined) {
+    body.bill_items = mapBillItemsForApi(bill_items);
+  }
+  if (attachment !== undefined) {
+    body.attachment = await buildAttachmentPayload(attachment);
+  }
+
   const response = await client.put<{ bill: FreeAgentBill }>(path, { bill: body });
+  await cleanupStagedAttachment(attachment?.upload_id);
   const bill = response.data.bill;
-  return `✅ Bill updated ${extractIdFromUrl(bill.url)}\n\n**Total**: ${bill.currency ?? "GBP"} ${bill.total_value}\n**URL**: ${bill.url}`;
+  const attachmentInfo = attachment
+    ? ` with attachment (${attachment.file_name ?? attachment.path ?? attachment.upload_id ?? "file"})`
+    : "";
+  return (
+    `✅ Bill updated ${extractIdFromUrl(bill.url)}${attachmentInfo}\n\n` +
+    `**Total**: ${bill.currency ?? "GBP"} ${bill.total_value}\n` +
+    `**URL**: ${bill.url}`
+  );
 }
 
 export async function deleteBill(
