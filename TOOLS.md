@@ -479,15 +479,17 @@ Show me the receipt for expense XYZ
 
 ### freeagent_create_expense
 
-Creates a new expense or mileage claim with optional receipt attachment.
+Creates a new expense or mileage claim with optional receipt attachment. Absorbs the former `log_expense` ergonomics: prefer positive `amount` + `kind` over raw `gross_value`.
 
-**Parameters (Required):**
-- `user` (string): User URL or ID who incurred the expense
-- `category` (string): Expense category URL or ID
-- `dated_on` (string): Date in YYYY-MM-DD format
+**Parameters:**
+- `category` (string, required): Category name (e.g. `Travel`), nominal code (e.g. `285`), or URL. Use `Mileage` for mileage claims.
+- `user` (string, optional): Email, numeric ID, or URL. Defaults to the sole user on the account when unambiguous.
+- `dated_on` (string, optional): Date in YYYY-MM-DD. Defaults to today.
+- `amount` (string, optional): POSITIVE decimal (e.g. `"12.50"`). Preferred over `gross_value`.
+- `kind` (string, optional): `"expense"` (default) or `"refund"` — only with `amount`.
 
 **For Regular Expenses:**
-- `gross_value` (string): Total amount including tax (decimal string)
+- `gross_value` (string, optional): Raw FreeAgent total including tax. Prefer `amount` + `kind`. If used: NEGATIVE for expenses, POSITIVE for refunds. Mutually exclusive with `amount`.
 - `description` (string, optional): Description of the expense
 - `sales_tax_rate` (string, optional): Tax rate as decimal (e.g., '0.20' for 20%)
 - `manual_sales_tax_amount` (string, optional): Manual tax amount
@@ -579,31 +581,9 @@ Update the category for expense 12345
 
 ### freeagent_log_expense
 
-Intent bundle: log a regular expense in one call. Takes a **positive** `amount` plus a `kind` enum and applies FreeAgent's sign convention server-side — removing the "use NEGATIVE values" footgun in `freeagent_create_expense`. Category accepts a name/code/URL and is resolved server-side; user defaults to the sole account user when unambiguous.
+**DEPRECATED** — prefer `freeagent_create_expense`, which now includes the same positive `amount`/`kind`, category resolve, and sole-user default, plus receipts/mileage/recurring. This tool remains callable for compatibility and will be removed later. Responses include a deprecation notice.
 
-**Parameters:**
-- `amount` (string, required): Expense amount as a POSITIVE decimal (e.g. `"12.50"`). The tool applies the correct sign — never pass a negative value.
-- `kind` (string, default: "expense"): `"expense"` (money out of pocket) or `"refund"` (money coming back to the claimant).
-- `category` (string, required): Category name (e.g. `"Travel"`), nominal code (e.g. `"285"`), or full URL. Resolved server-side with case-insensitive exact-then-substring matching; ambiguous matches surface suggestions.
-- `description` (string, optional): Free-text description of the expense.
-- `dated_on` (string, optional): Date in YYYY-MM-DD. Defaults to today.
-- `user` (string, optional): Email, numeric ID, or URL. Defaults to the sole user on the account.
-- `currency` (string, optional): Currency code.
-- `sales_tax_rate` (string, optional): Decimal rate (e.g. `"0.20"` for 20%).
-- `ec_status` (string, optional): Defaults to `"UK/Non-EC"`.
-- `receipt_reference` (string, optional)
-- `project` (string, optional): Project URL or ID.
-
-**Not covered:** mileage claims, recurring expenses, and receipt attachments — use `freeagent_create_expense` for those.
-
-**Example usage:**
-```
-Log £12.50 on Travel for Uber yesterday
-Log a £40 refund on Software
-Log a Travel expense against project 123
-```
-
-**Returns:** Success message with expense ID, date, amount (with the correct sign applied), category, and URL.
+**Parameters:** unchanged from before (`amount`, `kind`, `category`, optional `description` / `dated_on` / `user` / …).
 
 ---
 
@@ -1481,7 +1461,7 @@ Intent bundles are cross-resource tools that collapse a multi-call sequence into
 | Bundle | Replaces | Location |
 |---|---|---|
 | `freeagent_reconcile_bank_transaction` | `get_bank_transaction` → `list_categories`/`list_invoices`/`list_bills` → `create_bank_transaction_explanation` | [Bank Transaction Explanations](#bank-transaction-explanations) |
-| `freeagent_log_expense` | `list_categories` → `list_users` → `create_expense` (with correct sign) | [Expense Management](#expense-management) |
+| `freeagent_log_expense` *(deprecated)* | Prefer `freeagent_create_expense` (same ergonomics + receipts/mileage) | [Expense Management](#expense-management) |
 | `freeagent_invoice_from_timeslips` | `list_projects` → `list_timeslips` → `get_task` (per task) → `create_invoice` → `update_timeslip` (per timeslip) | [Invoice Management](#invoice-management) |
 
 All three resolve human-friendly hints (names, codes, references) to canonical FreeAgent URLs server-side, and surface suggestion-rich errors when a hint is ambiguous or matches nothing.

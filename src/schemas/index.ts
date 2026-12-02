@@ -270,20 +270,38 @@ export const PrepareAttachmentUploadInputSchema = z.object({
 
 export const CreateExpenseInputSchema = z.object({
   user: z.string()
-    .min(1)
-    .describe("User URL or ID who incurred the expense"),
+    .optional()
+    .describe(
+      "User who incurred the expense. Accepts email, numeric ID, or URL. Defaults to the sole user on the account when there is exactly one."
+    ),
   category: z.string()
     .min(1)
-    .describe("Expense category URL or ID (use 'Mileage' for mileage expenses)"),
+    .describe(
+      "Category name (e.g. 'Travel'), nominal code (e.g. '285'), or URL. Use 'Mileage' for mileage expenses. Resolved server-side."
+    ),
   dated_on: z.string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .describe("Date of expense in YYYY-MM-DD format"),
+    .optional()
+    .describe("Date of expense in YYYY-MM-DD format. Defaults to today."),
   description: z.string()
     .optional()
     .describe("Description of the expense"),
+  amount: z.string()
+    .regex(/^\d+(\.\d{1,2})?$/, "Amount must be a positive decimal like '12.50'")
+    .optional()
+    .describe(
+      "POSITIVE amount in the major currency unit (e.g. '12.50'). Prefer this over gross_value — the tool applies FreeAgent's sign via `kind`. Do not pass a negative value."
+    ),
+  kind: z.enum(["expense", "refund"])
+    .optional()
+    .describe(
+      "Used with `amount`. 'expense' (default) = money out (negative gross_value). 'refund' = money back to the claimant (positive gross_value)."
+    ),
   gross_value: z.string()
     .optional()
-    .describe("Total amount including tax (decimal string). IMPORTANT: Use NEGATIVE values for normal expenses (e.g., '-10.00' for a £10 expense). Positive values create refunds due FROM the claimant. Required unless category is 'Mileage'."),
+    .describe(
+      "Raw FreeAgent total including tax. Prefer `amount` + `kind` instead. If you use this: NEGATIVE for normal expenses (e.g. '-10.00'), POSITIVE for refunds. Mutually exclusive with `amount`. Required (via amount or gross_value) unless this is a mileage claim."
+    ),
   sales_tax_rate: z.string()
     .optional()
     .describe("Sales tax rate as decimal (e.g., '0.20' for 20%)"),
@@ -343,7 +361,31 @@ export const CreateExpenseInputSchema = z.object({
     .max(1)
     .optional()
     .describe("Mileage reclaim method: 0 = rebill only (default), 1 = AMAP rate")
-}).strict();
+}).strict().superRefine((data, ctx) => {
+  if (data.amount !== undefined && data.gross_value !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Provide `amount` (with optional `kind`) or `gross_value`, not both.",
+      path: ["amount"],
+    });
+  }
+  if (data.kind !== undefined && data.amount === undefined) {
+    ctx.addIssue({
+      code: "custom",
+      message: "`kind` is only valid with `amount`. Omit `kind` when using `gross_value`.",
+      path: ["kind"],
+    });
+  }
+  const isMileage = data.miles !== undefined;
+  if (!isMileage && data.amount === undefined && data.gross_value === undefined) {
+    ctx.addIssue({
+      code: "custom",
+      message:
+        "Provide `amount` (preferred) or `gross_value` for regular expenses. Mileage claims may omit both when `miles` is set.",
+      path: ["amount"],
+    });
+  }
+});
 
 export const UpdateExpenseInputSchema = z.object({
   expense_id: z.string()

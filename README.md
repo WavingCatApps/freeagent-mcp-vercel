@@ -9,7 +9,7 @@ A [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server for the
 ## Features
 
 - **Broad FreeAgent coverage**: contacts, invoices (incl. transitions, email, duplicate, direct debit), estimates, bills, recurring invoices, price list items, expenses (with receipts), timeslips, projects, tasks, bank accounts/feeds/statements (JSON lines), bank explanation receipts (multi-file), credit notes + reconciliations, notes, attachment metadata, journals, capital assets, accounting reports (P&amp;L, balance sheet, trial balance, cashflow, ledger), VAT/corp tax/income tax/final accounts, payroll, properties/stock/hire purchases, CIS, sales tax periods, account locks, categories, company info, and users
-- **Intent-bundle tools**: `reconcile_bank_transaction`, `log_expense`, and `invoice_from_timeslips` collapse multi-call sequences into single tool calls and resolve human-friendly hints (names, codes, references) to FreeAgent URLs server-side
+- **Intent-bundle tools**: `reconcile_bank_transaction` and `invoice_from_timeslips` collapse multi-call sequences into single tool calls and resolve human-friendly hints (names, codes, references) to FreeAgent URLs server-side. Expense create now includes the same ergonomics (`amount`/`kind`, category resolve, sole-user default); `log_expense` is deprecated.
 - **Tool-search mode** (`FREEAGENT_TOOL_SEARCH=true`): optional — collapses the catalog behind `freeagent_search_tools` / `freeagent_call_tool` for a smaller `tools/list`. Default is the full catalog (including on Vercel)
 - **MCP elicitation**: `create_invoice` falls back to a form elicitation when `contact` is omitted (on clients that support it)
 - **Two deployment modes**: local (stdio) or cloud (Vercel serverless via Streamable HTTP)
@@ -159,9 +159,9 @@ See [TOOLS.md](./TOOLS.md) for per-tool parameters and examples. Summary:
 |------|-------------|-----------|
 | `freeagent_list_expenses` | List expenses (`updated_since` for watches) | Yes |
 | `freeagent_get_expense` | Get expense details (inc. mileage info) | Yes |
-| `freeagent_create_expense` | Create expense or mileage claim (with receipt attachment) | No |
+| `freeagent_create_expense` | Create expense or mileage claim (positive `amount`/`kind`, category resolve, sole-user default, receipts) | No |
 | `freeagent_update_expense` | Update an expense (can add a receipt) | No |
-| `freeagent_log_expense` | **Intent bundle**: log a regular expense with a positive `amount` + `kind` enum | No |
+| `freeagent_log_expense` | **Deprecated** wrapper — prefer `create_expense` (same ergonomics + receipts/mileage) | No |
 | `freeagent_prepare_attachment_upload` | Mint a short-lived PUT URL + `upload_id` for remote receipt staging | No |
 
 Receipts accept exactly one of `attachment.path` (local `FREEAGENT_ATTACHMENTS_DIR`), `attachment.upload_id` (after prepare + PUT), or inline `attachment.data` (base64 fallback). See [TOOLS.md — Working with Attachments](./TOOLS.md#working-with-attachments).

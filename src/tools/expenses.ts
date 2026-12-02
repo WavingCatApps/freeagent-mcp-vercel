@@ -23,7 +23,26 @@ import {
   buildWatchMeta,
   sortByListOption
 } from "../services/change-detection.js";
+import { resolveCategory, resolveUser } from "../services/resolvers.js";
 import { resourcePath } from "../utils/resource-path.js";
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/** Apply FreeAgent's sign convention from a positive amount + kind. */
+export function amountToGrossValue(
+  amount: string,
+  kind: "expense" | "refund" = "expense"
+): string {
+  const num = parseFloat(amount);
+  if (!Number.isFinite(num) || num <= 0) {
+    throw new Error(
+      `\`amount\` must be a positive decimal (got "${amount}"). Use \`kind: "refund"\` for money coming back in.`
+    );
+  }
+  return kind === "expense" ? `-${num.toFixed(2)}` : num.toFixed(2);
+}
 
 /**
  * List expenses with optional filtering and pagination
@@ -211,25 +230,54 @@ export async function getExpense(
 }
 
 /**
- * Create a new expense (including mileage expenses)
+ * Create a new expense (including mileage expenses).
+ *
+ * Absorbs the former log_expense ergonomics: positive `amount` + `kind`,
+ * category name/code resolution, optional user (defaults to sole account user),
+ * and dated_on defaulting to today.
  */
 export async function createExpense(
   client: FreeAgentApiClient,
   params: CreateExpenseInput
 ): Promise<string> {
   const isMileage = params.miles !== undefined;
+  const datedOn = params.dated_on ?? todayIso();
+
+  // Runtime checks (MCP registerTool validates the raw shape; superRefine may not run).
+  if (params.amount !== undefined && params.gross_value !== undefined) {
+    throw new Error("Provide `amount` (with optional `kind`) or `gross_value`, not both.");
+  }
+  if (params.kind !== undefined && params.amount === undefined) {
+    throw new Error("`kind` is only valid with `amount`. Omit `kind` when using `gross_value`.");
+  }
+  if (!isMileage && params.amount === undefined && params.gross_value === undefined) {
+    throw new Error(
+      "Provide `amount` (preferred) or `gross_value` for regular expenses. Mileage claims may omit both when `miles` is set."
+    );
+  }
+
+  let grossValue = params.gross_value;
+  if (params.amount !== undefined) {
+    // Validate amount before any FreeAgent lookups so bad input fails fast.
+    grossValue = amountToGrossValue(params.amount, params.kind ?? "expense");
+  }
+
+  const [categoryUrl, userUrl] = await Promise.all([
+    resolveCategory(client, params.category),
+    resolveUser(client, params.user),
+  ]);
 
   // Build expense payload
   const expensePayload: Record<string, unknown> = {
-    user: params.user,
-    category: params.category,
-    dated_on: params.dated_on,
+    user: userUrl,
+    category: categoryUrl,
+    dated_on: datedOn,
     ec_status: params.ec_status || "UK/Non-EC"
   };
 
   // Add optional fields
   if (params.description) expensePayload.description = params.description;
-  if (params.gross_value) expensePayload.gross_value = params.gross_value;
+  if (grossValue !== undefined) expensePayload.gross_value = grossValue;
   if (params.sales_tax_rate) expensePayload.sales_tax_rate = params.sales_tax_rate;
   if (params.manual_sales_tax_amount) {
     expensePayload.manual_sales_tax_amount = params.manual_sales_tax_amount;
