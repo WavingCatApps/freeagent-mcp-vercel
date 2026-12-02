@@ -86,6 +86,28 @@ docker run --rm -p 3000:3000 \
   freeagent-mcp
 ```
 
+Optional equivalent with Compose (not checked into the repo — copy into a local `compose.yaml` if you prefer). Put secrets in a gitignored `.env` next to it:
+
+```yaml
+services:
+  freeagent-mcp:
+    build: .
+    ports:
+      - "3000:3000"
+    env_file: .env
+    environment:
+      FREEAGENT_USE_SANDBOX: "true"
+      BASE_URL: http://localhost:3000
+    volumes:
+      - ./receipts:/receipts
+    restart: unless-stopped
+```
+
+```bash
+mkdir -p ./receipts
+docker compose up --build -d
+```
+
 The image defaults `FREEAGENT_ATTACHMENTS_DIR=/receipts`. Drop files into the mounted host folder and pass `attachment: { path: "/receipts/taxi.pdf" }` on expense / bank-explanation create or update — same confined path reads as stdio.
 
 Health check: `curl http://localhost:3000/health`. For stdio inside the same image: `docker run -i --rm -v "$PWD/receipts:/receipts" -e FREEAGENT_ACCESS_TOKEN … freeagent-mcp bun dist/index.js`.
