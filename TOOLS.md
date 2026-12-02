@@ -971,6 +971,8 @@ Explain transaction 789 as paying bill SUP-99
 
 Expenses and bank transaction explanations support file attachments for receipts, invoices, and supporting documents, on both **create** and **update**. Timeslips do not.
 
+Invoice / estimate / credit note **send email** tools also accept `attachments[]` (same path / `upload_id` / `data` staging). Email attachments allow broader MIME types than receipts (e.g. `text/csv`). Invoice emails additionally support `attach_expense_receipts`.
+
 To find what is missing a receipt, use `freeagent_list_bank_transaction_explanations` (or `freeagent_get_bank_transaction`, whose nested explanations also report `has_attachment` / attachment URLs) and read `has_attachment` on each row, then add files with `freeagent_update_bank_transaction_explanation`. For file names/sizes, call `freeagent_list_bank_transaction_explanation_attachments`.
 
 **Removing receipts:** pass `bank_transaction_explanation_id` to `freeagent_delete_attachment` so the server uses the Explanation Attachments API (`_destroy`). Omit that field only for expense (and other non-explanation) attachments. Clear every file on an explanation with `freeagent_delete_all_bank_transaction_explanation_attachments`.
@@ -1499,14 +1501,14 @@ Additional tools beyond the original core set. See tool descriptions in `tools/l
 - Users: get / create / update / delete (including `me`)
 - Bank transaction explanations: delete
 - Bank statement upload via JSON lines (`freeagent_upload_bank_statement`)
-- Invoice: update, delete, duplicate, send email, timeline, direct debit
-- Estimate: update, delete, duplicate, send email
+- Invoice: update, delete, duplicate, send email (`attachments[]`, `attach_expense_receipts`), timeline, direct debit
+- Estimate: update, delete, duplicate, send email (`attachments[]`)
 - Company: business categories, tax timeline
 - Mileage settings: `freeagent_get_mileage_settings`
 
 ### Credit notes
 - `freeagent_list_credit_notes`, `freeagent_get_credit_note`, `freeagent_create_credit_note`, `freeagent_update_credit_note`, `freeagent_delete_credit_note`
-- `freeagent_transition_credit_note`, `freeagent_send_credit_note_email`
+- `freeagent_transition_credit_note`, `freeagent_send_credit_note_email` (`attachments[]`)
 - Reconciliations: list/get/create/update/delete
 
 ### Notes & attachments

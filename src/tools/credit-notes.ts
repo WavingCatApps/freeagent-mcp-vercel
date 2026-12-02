@@ -1,5 +1,9 @@
 import type { FreeAgentApiClient } from "../services/api-client.js";
 import { formatResponse, createPaginationMetadata, extractIdFromUrl } from "../services/formatter.js";
+import {
+  buildSendEmailHash,
+  cleanupStagedEmailAttachments,
+} from "../services/send-email-payload.js";
 import { resourcePath, resourceId } from "../utils/resource-path.js";
 
 import type {
@@ -112,13 +116,16 @@ export async function transitionCreditNote(client: FreeAgentApiClient, params: T
 
 export async function sendCreditNoteEmail(client: FreeAgentApiClient, params: SendCreditNoteEmailInput): Promise<string> {
   const id = resourceId(params.credit_note_id);
-  const email: Record<string, unknown> = {};
-  if (params.to) email.to = params.to;
-  if (params.cc) email.cc = params.cc;
-  if (params.subject) email.subject = params.subject;
-  if (params.body) email.body = params.body;
-  if (params.from) email.from = params.from;
+  const { email, stagedUploadIds } = await buildSendEmailHash({
+    to: params.to,
+    cc: params.cc,
+    subject: params.subject,
+    body: params.body,
+    from: params.from,
+    attachments: params.attachments,
+  });
   await client.post(`/credit_notes/${id}/send_email`, { credit_note: { email } });
+  await cleanupStagedEmailAttachments(stagedUploadIds);
   return `✅ Credit note email sent for ${params.credit_note_id}`;
 }
 
