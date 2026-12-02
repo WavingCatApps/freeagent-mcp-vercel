@@ -190,6 +190,7 @@ describe("bank transaction explanation attachments (2026-09-01)", () => {
     const result = await listBankTransactionExplanations(client, {
       page: 1,
       per_page: 25,
+      bank_account: "702886",
       response_format: ResponseFormat.JSON
     });
     const parsed = JSON.parse(result) as {

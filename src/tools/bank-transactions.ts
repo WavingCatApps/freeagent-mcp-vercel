@@ -7,6 +7,7 @@
 
 import type { FreeAgentApiClient } from "../services/api-client.js";
 import type {
+  FreeAgentBankAccount,
   FreeAgentBankTransaction,
   FreeAgentBankTransactionExplanation
 } from "../types.js";
@@ -38,6 +39,8 @@ import {
 import { resourcePath } from "../utils/resource-path.js";
 
 const BANK_TXN_HYDRATE_CONCURRENCY = 8;
+const EXPLANATION_FANOUT_CONCURRENCY = 4;
+const EXPLANATION_FANOUT_MAX_PAGES_PER_ACCOUNT = 5;
 
 type BankTxnExtras = {
   bank_transaction_description: string;
@@ -123,13 +126,72 @@ async function cleanupStagedUploads(params: {
   }
 }
 
+type ExplanationAccountFetch = {
+  accountUrl: string;
+  explanations: FreeAgentBankTransactionExplanation[];
+  totalCount?: number;
+  error?: string;
+};
+
+async function fetchExplanationsForAccount(
+  client: FreeAgentApiClient,
+  bankAccount: string,
+  baseQuery: Record<string, string>,
+  options: { page: number; perPage: number; fetchAllPages: boolean }
+): Promise<Omit<ExplanationAccountFetch, "accountUrl" | "error">> {
+  if (!options.fetchAllPages) {
+    const response = await client.get<{
+      bank_transaction_explanations: FreeAgentBankTransactionExplanation[];
+    }>("/bank_transaction_explanations", {
+      ...baseQuery,
+      bank_account: bankAccount,
+      page: options.page.toString(),
+      per_page: options.perPage.toString()
+    });
+    const explanations = response.data.bank_transaction_explanations || [];
+    const pagination = client.parsePaginationHeaders(response.headers, {
+      page: options.page,
+      perPage: options.perPage,
+      returnedCount: explanations.length
+    });
+    return {
+      explanations,
+      totalCount: pagination.totalCount
+    };
+  }
+
+  const all: FreeAgentBankTransactionExplanation[] = [];
+  let page = 1;
+  let totalCount: number | undefined;
+  while (page <= EXPLANATION_FANOUT_MAX_PAGES_PER_ACCOUNT) {
+    const response = await client.get<{
+      bank_transaction_explanations: FreeAgentBankTransactionExplanation[];
+    }>("/bank_transaction_explanations", {
+      ...baseQuery,
+      bank_account: bankAccount,
+      page: page.toString(),
+      per_page: "100"
+    });
+    const batch = response.data.bank_transaction_explanations || [];
+    all.push(...batch);
+    const pagination = client.parsePaginationHeaders(response.headers, {
+      page,
+      perPage: 100,
+      returnedCount: batch.length
+    });
+    totalCount = pagination.totalCount;
+    if (!pagination.hasMore || batch.length === 0) break;
+    page += 1;
+  }
+  return { explanations: all, totalCount };
+}
+
 /**
  * List bank transaction explanations with optional filtering and pagination.
  *
- * For event-based watches, pass `updated_since` (ISO timestamp) or `days_back`
- * so each poll returns only new/edited rows. Omit `bank_account` to cover every
- * account in one call; each row includes `bank_account`, `updated_at`, and
- * `receipt_reference` (empty string when unset).
+ * FreeAgent requires `bank_account` on this endpoint. When omitted, this tool
+ * fans out across every bank account, soft-fails per account, then merges
+ * newest-first so one watch covers Monzo/Starling/Virgin/etc.
  */
 export async function listBankTransactionExplanations(
   client: FreeAgentApiClient,
@@ -152,24 +214,77 @@ export async function listBankTransactionExplanations(
   const changeDetection = Boolean(resolvedUpdatedSince);
   const resolvedSort = resolveListSort(sort, changeDetection);
 
-  const queryParams: Record<string, string> = {
-    page: page.toString(),
-    per_page: per_page.toString()
-  };
+  const baseQuery: Record<string, string> = {};
+  if (from_date) baseQuery.from_date = from_date;
+  if (to_date) baseQuery.to_date = to_date;
+  if (resolvedUpdatedSince) baseQuery.updated_since = resolvedUpdatedSince;
 
-  if (bank_account) queryParams.bank_account = bank_account;
-  if (from_date) queryParams.from_date = from_date;
-  if (to_date) queryParams.to_date = to_date;
-  if (resolvedUpdatedSince) queryParams.updated_since = resolvedUpdatedSince;
+  let explanations: FreeAgentBankTransactionExplanation[];
+  let totalCount: number | undefined;
+  let hasMore = false;
+  let nextPage: number | undefined;
+  let accountsCovered: number | undefined;
+  const accountErrors: Array<{ bank_account: string; error: string }> = [];
 
-  const response = await client.get<{ bank_transaction_explanations: FreeAgentBankTransactionExplanation[] }>(
-    "/bank_transaction_explanations",
-    queryParams
-  );
-  let explanations = response.data.bank_transaction_explanations || [];
-  const pagination = client.parsePaginationHeaders(response.headers);
+  if (bank_account) {
+    const result = await fetchExplanationsForAccount(client, bank_account, baseQuery, {
+      page,
+      perPage: per_page,
+      fetchAllPages: false
+    });
+    explanations = sortByListOption(result.explanations, resolvedSort);
+    totalCount = result.totalCount;
+    hasMore =
+      totalCount !== undefined
+        ? page * per_page < totalCount
+        : explanations.length >= per_page;
+    nextPage = hasMore ? page + 1 : undefined;
+  } else {
+    // FreeAgent 404s without bank_account — fan out and soft-fail per account.
+    const accountsResponse = await client.get<{ bank_accounts: FreeAgentBankAccount[] }>(
+      "/bank_accounts"
+    );
+    const accounts = accountsResponse.data.bank_accounts || [];
+    accountsCovered = accounts.length;
 
-  explanations = sortByListOption(explanations, resolvedSort);
+    const perAccount = await mapPool(accounts, EXPLANATION_FANOUT_CONCURRENCY, async (account) => {
+      try {
+        const result = await fetchExplanationsForAccount(client, account.url, baseQuery, {
+          page: 1,
+          perPage: 100,
+          // Change windows are usually small; always collect enough pages to
+          // merge across accounts without truncating mid-account.
+          fetchAllPages: true
+        });
+        return {
+          accountUrl: account.url,
+          explanations: result.explanations,
+          totalCount: result.totalCount
+        } satisfies ExplanationAccountFetch;
+      } catch (error) {
+        return {
+          accountUrl: account.url,
+          explanations: [],
+          error: error instanceof Error ? error.message : String(error)
+        } satisfies ExplanationAccountFetch;
+      }
+    });
+
+    for (const result of perAccount) {
+      if (result.error) {
+        accountErrors.push({ bank_account: result.accountUrl, error: result.error });
+      }
+    }
+
+    const merged = perAccount.flatMap((r) => r.explanations);
+    const deduped = [...new Map(merged.map((exp) => [exp.url, exp])).values()];
+    const sorted = sortByListOption(deduped, resolvedSort);
+    totalCount = sorted.length;
+    const start = (page - 1) * per_page;
+    explanations = sorted.slice(start, start + per_page);
+    hasMore = start + per_page < sorted.length;
+    nextPage = hasMore ? page + 1 : undefined;
+  }
 
   const bankTxnExtras =
     include_bank_transaction === true
@@ -177,10 +292,7 @@ export async function listBankTransactionExplanations(
       : undefined;
 
   const shaped = explanations.map((exp) =>
-    shapeExplanationListRow(
-      exp,
-      bankTxnExtras?.get(exp.bank_transaction)
-    )
+    shapeExplanationListRow(exp, bankTxnExtras?.get(exp.bank_transaction))
   );
 
   return formatResponse(
@@ -191,15 +303,17 @@ export async function listBankTransactionExplanations(
         from_date: from_date ?? null,
         to_date: to_date ?? null,
         updated_since: resolvedUpdatedSince ?? null,
-        sort: resolvedSort ?? null
+        sort: resolvedSort ?? null,
+        accounts_covered: accountsCovered ?? null
       },
+      account_errors: accountErrors.length > 0 ? accountErrors : undefined,
       watch: buildWatchMeta(shaped, resolvedUpdatedSince),
       pagination: {
         page,
         per_page,
-        total_count: pagination.totalCount,
-        has_more: pagination.hasMore,
-        next_page: pagination.nextPage
+        total_count: totalCount,
+        has_more: hasMore,
+        next_page: nextPage
       }
     },
     response_format,
@@ -208,17 +322,28 @@ export async function listBankTransactionExplanations(
 
       if (resolvedUpdatedSince) {
         lines.push(`Updated since: ${resolvedUpdatedSince}`);
+        if (accountsCovered != null) {
+          lines.push(`Accounts covered: ${accountsCovered}`);
+        }
         lines.push("");
       }
 
-      if (pagination.totalCount !== undefined) {
+      if (accountErrors.length > 0) {
+        lines.push(`⚠️ ${accountErrors.length} account(s) failed during fan-out:`);
+        for (const err of accountErrors) {
+          lines.push(`- ${err.bank_account}: ${err.error}`);
+        }
+        lines.push("");
+      }
+
+      if (totalCount !== undefined) {
         lines.push(
           createPaginationMetadata({
             page,
             perPage: per_page,
-            totalCount: pagination.totalCount,
-            hasMore: pagination.hasMore,
-            nextPage: pagination.nextPage
+            totalCount,
+            hasMore,
+            nextPage
           })
         );
         lines.push("");

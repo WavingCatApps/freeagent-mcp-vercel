@@ -50,7 +50,11 @@ export async function listExpenses(
     queryParams
   );
   let expenses = response.data.expenses || [];
-  const pagination = client.parsePaginationHeaders(response.headers);
+  const pagination = client.parsePaginationHeaders(response.headers, {
+    page,
+    perPage: per_page,
+    returnedCount: expenses.length
+  });
   expenses = sortByListOption(expenses, resolvedSort);
 
   return formatResponse(

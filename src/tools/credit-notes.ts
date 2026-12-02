@@ -41,7 +41,11 @@ export async function listCreditNotes(client: FreeAgentApiClient, params: ListCr
   if (params.project) q.project = params.project;
   const response = await client.get<{ credit_notes: CreditNote[] }>("/credit_notes", q);
   const items = response.data.credit_notes ?? [];
-  const pagination = client.parsePaginationHeaders(response.headers);
+  const pagination = client.parsePaginationHeaders(response.headers, {
+    page: params.page,
+    perPage: params.per_page,
+    returnedCount: items.length
+  });
   return formatResponse({ credit_notes: items, pagination }, params.response_format, () => {
     const lines = ["# Credit Notes", ""];
     if (pagination.totalCount !== undefined) {

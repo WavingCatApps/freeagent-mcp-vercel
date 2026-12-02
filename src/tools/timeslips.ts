@@ -48,7 +48,11 @@ export async function listTimeslips(
     queryParams
   );
   let timeslips = response.data.timeslips || [];
-  const pagination = client.parsePaginationHeaders(response.headers);
+  const pagination = client.parsePaginationHeaders(response.headers, {
+    page,
+    perPage: per_page,
+    returnedCount: timeslips.length
+  });
   timeslips = sortByListOption(timeslips, resolvedSort);
 
   const shaped = timeslips.map((timeslip: FreeAgentTimeslip) => ({

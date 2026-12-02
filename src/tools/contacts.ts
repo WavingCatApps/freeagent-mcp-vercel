@@ -39,7 +39,11 @@ export async function listContacts(
   );
 
   const contacts = response.data.contacts || [];
-  const pagination = client.parsePaginationHeaders(response.headers);
+  const pagination = client.parsePaginationHeaders(response.headers, {
+    page: params.page,
+    perPage: params.per_page,
+    returnedCount: contacts.length
+  });
 
   const formattedResponse = formatResponse(
     {
