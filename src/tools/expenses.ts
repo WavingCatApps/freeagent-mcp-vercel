@@ -18,6 +18,11 @@ import type {
 import { formatResponse, createPaginationMetadata, extractIdFromUrl } from "../services/formatter.js";
 import { buildAttachmentPayload } from "../services/attachment-payload.js";
 import { cleanupStagedAttachment } from "../services/attachment-staging.js";
+import {
+  applyChangeDetectionQuery,
+  buildWatchMeta,
+  sortByListOption
+} from "../services/change-detection.js";
 import { resourcePath } from "../utils/resource-path.js";
 
 /**
@@ -29,7 +34,6 @@ export async function listExpenses(
 ): Promise<string> {
   const { page, per_page, view, from_date, to_date, response_format } = params;
 
-  // Build query parameters
   const queryParams: Record<string, string> = {
     page: page.toString(),
     per_page: per_page.toString()
@@ -39,18 +43,24 @@ export async function listExpenses(
   if (from_date) queryParams.from_date = from_date;
   if (to_date) queryParams.to_date = to_date;
 
+  const { resolvedUpdatedSince, resolvedSort } = applyChangeDetectionQuery(queryParams, params);
+
   const response = await client.get<{ expenses: FreeAgentExpense[] }>(
     "/expenses",
     queryParams
   );
-  const expenses = response.data.expenses || [];
+  let expenses = response.data.expenses || [];
   const pagination = client.parsePaginationHeaders(response.headers);
+  expenses = sortByListOption(expenses, resolvedSort);
 
-  // Format response - return full expense objects like get_expense does
-  // This ensures consistency and includes all fields from the API
   return formatResponse(
     {
-      expenses: expenses,
+      expenses,
+      filters: {
+        updated_since: resolvedUpdatedSince ?? null,
+        sort: resolvedSort ?? null
+      },
+      watch: buildWatchMeta(expenses, resolvedUpdatedSince),
       pagination: {
         page,
         per_page,
@@ -62,6 +72,10 @@ export async function listExpenses(
     response_format,
     () => {
       const lines: string[] = ["# FreeAgent Expenses", ""];
+
+      if (resolvedUpdatedSince) {
+        lines.push(`Updated since: ${resolvedUpdatedSince}`, "");
+      }
 
       if (pagination.totalCount !== undefined) {
         lines.push(

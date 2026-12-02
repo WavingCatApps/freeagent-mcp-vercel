@@ -21,9 +21,9 @@ export type ListSortOption = "updated_at" | "-updated_at" | "dated_on" | "-dated
  * by updated_at so recent rows are not buried behind historical pages.
  */
 export function resolveListSort(
-  sort: ListSortOption | undefined,
+  sort: string | undefined,
   changeDetection: boolean
-): ListSortOption | undefined {
+): string | undefined {
   if (sort) return sort;
   if (changeDetection) return "-updated_at";
   return undefined;
@@ -42,11 +42,16 @@ function sortKeyValue(
 /** Stable client-side sort for FreeAgent list pages that lack a sort param. */
 export function sortByListOption<T extends { updated_at?: string; dated_on?: string }>(
   items: T[],
-  sort: ListSortOption | undefined
+  sort: string | undefined
 ): T[] {
   if (!sort) return items;
   const descending = sort.startsWith("-");
-  const field = (descending ? sort.slice(1) : sort) as "updated_at" | "dated_on";
+  const rawField = descending ? sort.slice(1) : sort;
+  if (rawField !== "updated_at" && rawField !== "dated_on") {
+    // Unknown / FreeAgent-native sort key — leave order as returned.
+    return items;
+  }
+  const field = rawField;
   return [...items].sort((a, b) => {
     const av = sortKeyValue(a, field);
     const bv = sortKeyValue(b, field);
@@ -54,6 +59,50 @@ export function sortByListOption<T extends { updated_at?: string; dated_on?: str
     if (av < bv) return descending ? 1 : -1;
     return descending ? -1 : 1;
   });
+}
+
+/** Cursor + count helpers for MCP event watches. */
+export function buildWatchMeta(
+  items: Array<{ updated_at?: string }>,
+  resolvedUpdatedSince?: string
+): {
+  suggested_next_updated_since: string | null;
+  row_count: number;
+} {
+  const maxUpdatedAt = items
+    .map((i) => i.updated_at)
+    .filter((v): v is string => typeof v === "string" && v.length > 0)
+    .sort()
+    .at(-1);
+  return {
+    suggested_next_updated_since: maxUpdatedAt ?? resolvedUpdatedSince ?? null,
+    row_count: items.length
+  };
+}
+
+/** Apply updated_since / default newest-first sort onto FreeAgent query params. */
+export function applyChangeDetectionQuery(
+  queryParams: Record<string, string | number>,
+  params: {
+    updated_since?: string;
+    days_back?: number;
+    sort?: string;
+  },
+  options?: {
+    /** When true, also set sort=-updated_at for FreeAgent endpoints that support it. */
+    passSortToApi?: boolean;
+  }
+): { resolvedUpdatedSince?: string; resolvedSort?: string } {
+  const resolvedUpdatedSince = resolveUpdatedSince(params);
+  const changeDetection = Boolean(resolvedUpdatedSince);
+  const resolvedSort = resolveListSort(params.sort, changeDetection);
+  if (resolvedUpdatedSince) {
+    queryParams.updated_since = resolvedUpdatedSince;
+  }
+  if (options?.passSortToApi && resolvedSort) {
+    queryParams.sort = resolvedSort;
+  }
+  return { resolvedUpdatedSince, resolvedSort };
 }
 
 /** Run async work over items with a fixed concurrency limit. */

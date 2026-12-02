@@ -2,6 +2,12 @@ import { FreeAgentApiClient } from "../services/api-client.js";
 import { ResponseFormat } from "../constants.js";
 import type { FreeAgentTask } from "../types.js";
 import type { ListTasksInput, GetTaskInput, CreateTaskInput, UpdateTaskInput, DeleteTaskInput } from "../schemas/index.js";
+import {
+  applyChangeDetectionQuery,
+  buildWatchMeta,
+  sortByListOption
+} from "../services/change-detection.js";
+import { formatResponse } from "../services/formatter.js";
 import { resourcePath } from "../utils/resource-path.js";
 
 /**
@@ -11,43 +17,62 @@ export async function listTasks(
   apiClient: FreeAgentApiClient,
   params: ListTasksInput
 ): Promise<string> {
-  const queryParams = new URLSearchParams();
+  const queryParams: Record<string, string | number> = {
+    page: params.page,
+    per_page: params.per_page
+  };
 
-  if (params.view) queryParams.set("view", params.view);
-  if (params.project) queryParams.set("project", params.project);
-  if (params.updated_since) queryParams.set("updated_since", params.updated_since);
-  if (params.sort) queryParams.set("sort", params.sort);
-  if (params.page) queryParams.set("page", params.page.toString());
-  if (params.per_page) queryParams.set("per_page", params.per_page.toString());
+  if (params.view) queryParams.view = params.view;
+  if (params.project) queryParams.project = params.project;
 
-  const url = `/tasks${queryParams.toString() ? `?${queryParams.toString()}` : ""}`;
-  const response = await apiClient.get<{ tasks: FreeAgentTask[] }>(url);
+  const { resolvedUpdatedSince, resolvedSort } = applyChangeDetectionQuery(
+    queryParams,
+    params,
+    { passSortToApi: true }
+  );
 
-  if (!response.data.tasks || response.data.tasks.length === 0) {
-    return "No tasks found.";
-  }
+  const response = await apiClient.get<{ tasks: FreeAgentTask[] }>("/tasks", queryParams);
+  let tasks = response.data.tasks || [];
+  tasks = sortByListOption(tasks, resolvedSort);
 
-  if (params.response_format === ResponseFormat.JSON) {
-    return JSON.stringify(response.data.tasks, null, 2);
-  }
-
-  const taskList = response.data.tasks
-    .map((task: FreeAgentTask) => {
-      return [
-        `Task: ${task.name}`,
-        `  URL: ${task.url}`,
-        `  Project: ${task.project}`,
-        `  Status: ${task.status}`,
-        `  Billable: ${task.is_billable ? "Yes" : "No"}`,
-        task.billing_rate ? `  Billing Rate: ${task.billing_rate} per ${task.billing_period}` : null,
-        `  Currency: ${task.currency}`,
-      ]
-        .filter(Boolean)
-        .join("\n");
-    })
-    .join("\n\n");
-
-  return `Found ${response.data.tasks.length} task(s):\n\n${taskList}`;
+  return formatResponse(
+    {
+      tasks,
+      filters: {
+        updated_since: resolvedUpdatedSince ?? null,
+        sort: resolvedSort ?? null
+      },
+      watch: buildWatchMeta(tasks, resolvedUpdatedSince)
+    },
+    params.response_format,
+    () => {
+      if (tasks.length === 0) return "No tasks found.";
+      const lines: string[] = [`Found ${tasks.length} task(s):`, ""];
+      if (resolvedUpdatedSince) {
+        lines.push(`Updated since: ${resolvedUpdatedSince}`, "");
+      }
+      for (const task of tasks) {
+        lines.push(
+          [
+            `Task: ${task.name}`,
+            `  URL: ${task.url}`,
+            `  Project: ${task.project}`,
+            `  Status: ${task.status}`,
+            `  Billable: ${task.is_billable ? "Yes" : "No"}`,
+            task.billing_rate
+              ? `  Billing Rate: ${task.billing_rate} per ${task.billing_period}`
+              : null,
+            `  Currency: ${task.currency}`,
+            task.updated_at ? `  Updated: ${task.updated_at}` : null
+          ]
+            .filter(Boolean)
+            .join("\n")
+        );
+        lines.push("");
+      }
+      return lines.join("\n").trimEnd();
+    }
+  );
 }
 
 /**

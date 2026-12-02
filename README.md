@@ -112,14 +112,14 @@ See [TOOLS.md](./TOOLS.md) for per-tool parameters and examples. Summary:
 ### Contacts
 | Tool | Description | Read-only |
 |------|-------------|-----------|
-| `freeagent_list_contacts` | List contacts with pagination and sorting | Yes |
+| `freeagent_list_contacts` | List contacts (`updated_since` for watches) | Yes |
 | `freeagent_get_contact` | Get contact details by ID | Yes |
 | `freeagent_create_contact` | Create a new contact | No |
 
 ### Invoices
 | Tool | Description | Read-only |
 |------|-------------|-----------|
-| `freeagent_list_invoices` | List invoices with status/contact/project filters | Yes |
+| `freeagent_list_invoices` | List invoices (`updated_since` for watches) | Yes |
 | `freeagent_get_invoice` | Get invoice details (renders computed discount amount) | Yes |
 | `freeagent_create_invoice` | Create a draft invoice (supports `discount_percent`; elicits `contact` if omitted) | No |
 | `freeagent_transition_invoice` | mark_as_sent / mark_as_cancelled / mark_as_draft / mark_as_scheduled / convert_to_credit_note | No |
@@ -128,7 +128,7 @@ See [TOOLS.md](./TOOLS.md) for per-tool parameters and examples. Summary:
 ### Estimates
 | Tool | Description | Read-only |
 |------|-------------|-----------|
-| `freeagent_list_estimates` | List estimates with status/contact/project filters | Yes |
+| `freeagent_list_estimates` | List estimates (`updated_since` for watches) | Yes |
 | `freeagent_get_estimate` | Get estimate details (renders computed discount amount) | Yes |
 | `freeagent_create_estimate` | Draft an estimate (supports `discount_percent`) | No |
 | `freeagent_transition_estimate` | mark_as_sent / mark_as_approved / mark_as_rejected / mark_as_cancelled / mark_as_draft / convert_to_invoice | No |
@@ -136,7 +136,7 @@ See [TOOLS.md](./TOOLS.md) for per-tool parameters and examples. Summary:
 ### Bills
 | Tool | Description | Read-only |
 |------|-------------|-----------|
-| `freeagent_list_bills` | List supplier bills with filters | Yes |
+| `freeagent_list_bills` | List supplier bills (`updated_since` for watches) | Yes |
 | `freeagent_get_bill` | Get bill details | Yes |
 | `freeagent_create_bill` | Record a supplier bill | No |
 
@@ -156,7 +156,7 @@ See [TOOLS.md](./TOOLS.md) for per-tool parameters and examples. Summary:
 ### Expenses & receipt uploads
 | Tool | Description | Read-only |
 |------|-------------|-----------|
-| `freeagent_list_expenses` | List expenses with date/view filters | Yes |
+| `freeagent_list_expenses` | List expenses (`updated_since` for watches) | Yes |
 | `freeagent_get_expense` | Get expense details (inc. mileage info) | Yes |
 | `freeagent_create_expense` | Create expense or mileage claim (with receipt attachment) | No |
 | `freeagent_update_expense` | Update an expense (can add a receipt) | No |
@@ -168,7 +168,7 @@ Receipts accept exactly one of `attachment.path` (local `FREEAGENT_ATTACHMENTS_D
 ### Timeslips
 | Tool | Description | Read-only |
 |------|-------------|-----------|
-| `freeagent_list_timeslips` | List time entries with filters | Yes |
+| `freeagent_list_timeslips` | List time entries (`updated_since` for watches) | Yes |
 | `freeagent_get_timeslip` | Get timeslip details | Yes |
 | `freeagent_create_timeslip` | Create a time entry | No |
 | `freeagent_update_timeslip` | Update a timeslip (incl. `billed_on_invoice`) | No |
@@ -178,7 +178,7 @@ Receipts accept exactly one of `attachment.path` (local `FREEAGENT_ATTACHMENTS_D
 |------|-------------|-----------|
 | `freeagent_list_bank_accounts` | List all bank accounts | Yes |
 | `freeagent_get_bank_account` | Get bank account details | Yes |
-| `freeagent_list_bank_transactions` | List transactions for an account (`updated_since` / `days_back` for watches) | Yes |
+| `freeagent_list_bank_transactions` | List transactions (`updated_since`; omit account to fan out) | Yes |
 | `freeagent_get_bank_transaction` | Get bank transaction details (nested explanations include `has_attachment`) | Yes |
 | `freeagent_list_bank_transaction_explanations` | List explanations (`updated_since`, newest-first, all accounts; watch-friendly fields) | Yes |
 | `freeagent_get_bank_transaction_explanation` | Get explanation details (inc. attachment metadata) | Yes |
@@ -196,7 +196,7 @@ Receipts accept exactly one of `attachment.path` (local `FREEAGENT_ATTACHMENTS_D
 | `freeagent_list_projects` | List projects with status/contact filters | Yes |
 | `freeagent_get_project` | Get project details | Yes |
 | `freeagent_create_project` | Create a new project | No |
-| `freeagent_list_tasks` | List tasks with project/status filters | Yes |
+| `freeagent_list_tasks` | List tasks (`updated_since` / `days_back` for watches) | Yes |
 | `freeagent_get_task` | Get task details | Yes |
 | `freeagent_create_task` | Create a task within a project | No |
 

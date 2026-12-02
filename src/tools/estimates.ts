@@ -18,13 +18,14 @@ import type {
   SendEstimateEmailInput,
 } from "../schemas/index.js";
 import { formatResponse, createPaginationMetadata, computeDiscountAmount, formatCurrency, extractIdFromUrl } from "../services/formatter.js";
+import { applyChangeDetectionQuery, buildWatchMeta } from "../services/change-detection.js";
 import { resourcePath, resourceId } from "../utils/resource-path.js";
 
 export async function listEstimates(
   client: FreeAgentApiClient,
   params: ListEstimatesInput
 ): Promise<string> {
-  const { page, per_page, view, contact, project, sort, response_format } = params;
+  const { page, per_page, view, contact, project, response_format } = params;
 
   const queryParams: Record<string, string> = {
     page: page.toString(),
@@ -33,7 +34,12 @@ export async function listEstimates(
   if (view) queryParams.view = view;
   if (contact) queryParams.contact = contact;
   if (project) queryParams.project = project;
-  if (sort) queryParams.sort = sort;
+
+  const { resolvedUpdatedSince, resolvedSort } = applyChangeDetectionQuery(
+    queryParams,
+    params,
+    { passSortToApi: true }
+  );
 
   const response = await client.get<{ estimates: FreeAgentEstimate[] }>("/estimates", queryParams);
   const estimates = response.data.estimates ?? [];
@@ -42,6 +48,11 @@ export async function listEstimates(
   return formatResponse(
     {
       estimates,
+      filters: {
+        updated_since: resolvedUpdatedSince ?? null,
+        sort: resolvedSort ?? null,
+      },
+      watch: buildWatchMeta(estimates, resolvedUpdatedSince),
       pagination: {
         page,
         per_page,
@@ -53,6 +64,10 @@ export async function listEstimates(
     response_format,
     () => {
       const lines: string[] = ["# FreeAgent Estimates", ""];
+
+      if (resolvedUpdatedSince) {
+        lines.push(`Updated since: ${resolvedUpdatedSince}`, "");
+      }
 
       if (pagination.totalCount !== undefined) {
         lines.push(

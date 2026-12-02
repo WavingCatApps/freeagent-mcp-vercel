@@ -29,6 +29,7 @@ import {
   summarizeExplanationAttachmentRefs
 } from "../services/explanation-attachments.js";
 import {
+  buildWatchMeta,
   mapPool,
   resolveListSort,
   resolveUpdatedSince,
@@ -182,12 +183,6 @@ export async function listBankTransactionExplanations(
     )
   );
 
-  const maxUpdatedAt = shaped
-    .map((e) => e.updated_at)
-    .filter((v): v is string => typeof v === "string" && v.length > 0)
-    .sort()
-    .at(-1);
-
   return formatResponse(
     {
       explanations: shaped,
@@ -198,11 +193,7 @@ export async function listBankTransactionExplanations(
         updated_since: resolvedUpdatedSince ?? null,
         sort: resolvedSort ?? null
       },
-      watch: {
-        /** Pass as the next poll's updated_since to avoid re-processing older rows. */
-        suggested_next_updated_since: maxUpdatedAt ?? resolvedUpdatedSince ?? null,
-        row_count: shaped.length
-      },
+      watch: buildWatchMeta(shaped, resolvedUpdatedSince),
       pagination: {
         page,
         per_page,

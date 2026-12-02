@@ -14,6 +14,11 @@ import type {
   DeleteTimeslipInput
 } from "../schemas/index.js";
 import { formatResponse, createPaginationMetadata, extractIdFromUrl } from "../services/formatter.js";
+import {
+  applyChangeDetectionQuery,
+  buildWatchMeta,
+  sortByListOption
+} from "../services/change-detection.js";
 import { resourcePath } from "../utils/resource-path.js";
 
 /**
@@ -25,7 +30,6 @@ export async function listTimeslips(
 ): Promise<string> {
   const { page, per_page, from_date, to_date, view, user, project, response_format } = params;
 
-  // Build query parameters
   const queryParams: Record<string, string> = {
     page: page.toString(),
     per_page: per_page.toString()
@@ -37,27 +41,38 @@ export async function listTimeslips(
   if (user) queryParams.user = user;
   if (project) queryParams.project = project;
 
+  const { resolvedUpdatedSince, resolvedSort } = applyChangeDetectionQuery(queryParams, params);
+
   const response = await client.get<{ timeslips: FreeAgentTimeslip[] }>(
     "/timeslips",
     queryParams
   );
-  const timeslips = response.data.timeslips || [];
+  let timeslips = response.data.timeslips || [];
   const pagination = client.parsePaginationHeaders(response.headers);
+  timeslips = sortByListOption(timeslips, resolvedSort);
 
-  // Format response
+  const shaped = timeslips.map((timeslip: FreeAgentTimeslip) => ({
+    url: timeslip.url,
+    user: timeslip.user,
+    project: timeslip.project,
+    task: timeslip.task,
+    dated_on: timeslip.dated_on,
+    hours: timeslip.hours,
+    comment: timeslip.comment,
+    billed_on_invoice: timeslip.billed_on_invoice,
+    attachment_count: timeslip.attachment_count,
+    created_at: timeslip.created_at,
+    updated_at: timeslip.updated_at
+  }));
+
   return formatResponse(
     {
-      timeslips: timeslips.map((timeslip: FreeAgentTimeslip) => ({
-        url: timeslip.url,
-        user: timeslip.user,
-        project: timeslip.project,
-        task: timeslip.task,
-        dated_on: timeslip.dated_on,
-        hours: timeslip.hours,
-        comment: timeslip.comment,
-        billed_on_invoice: timeslip.billed_on_invoice,
-        attachment_count: timeslip.attachment_count
-      })),
+      timeslips: shaped,
+      filters: {
+        updated_since: resolvedUpdatedSince ?? null,
+        sort: resolvedSort ?? null
+      },
+      watch: buildWatchMeta(shaped, resolvedUpdatedSince),
       pagination: {
         page,
         per_page,
@@ -69,6 +84,10 @@ export async function listTimeslips(
     response_format,
     () => {
       const lines: string[] = ["# FreeAgent Timeslips", ""];
+
+      if (resolvedUpdatedSince) {
+        lines.push(`Updated since: ${resolvedUpdatedSince}`, "");
+      }
 
       if (pagination.totalCount !== undefined) {
         lines.push(

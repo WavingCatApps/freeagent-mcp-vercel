@@ -92,7 +92,8 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "freeagent_list_contacts",
     title: "List FreeAgent Contacts",
-    description: "List all contacts in your FreeAgent account with pagination support.",
+    description:
+      "List contacts (read-only). Pass updated_since or days_back for change-detection polls; JSON includes watch.suggested_next_updated_since.",
     inputSchema: ListContactsInputSchema.shape,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     handler: listContacts,
@@ -118,7 +119,8 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "freeagent_list_invoices",
     title: "List FreeAgent Invoices",
-    description: "List invoices in your FreeAgent account with filtering and pagination.",
+    description:
+      "List invoices (read-only). Pass updated_since or days_back for change-detection polls; defaults to newest-first when those filters are set.",
     inputSchema: ListInvoicesInputSchema.shape,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     handler: listInvoices,
@@ -152,7 +154,8 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "freeagent_list_estimates",
     title: "List FreeAgent Estimates",
-    description: "List estimates (quotes) with filtering and pagination.",
+    description:
+      "List estimates/quotes (read-only). Pass updated_since or days_back for change-detection polls; defaults to newest-first when those filters are set.",
     inputSchema: ListEstimatesInputSchema.shape,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     handler: listEstimates,
@@ -240,7 +243,8 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "freeagent_list_expenses",
     title: "List FreeAgent Expenses",
-    description: "List expenses in your FreeAgent account with filtering and pagination.",
+    description:
+      "List expenses (read-only). Pass updated_since or days_back for change-detection polls suitable for event-based MCP watches; each row includes updated_at.",
     inputSchema: ListExpensesInputSchema.shape,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     handler: listExpenses,
@@ -282,7 +286,8 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "freeagent_list_bills",
     title: "List FreeAgent Bills",
-    description: "List supplier bills with filtering and pagination.",
+    description:
+      "List supplier bills (read-only). Pass updated_since or days_back for change-detection polls; defaults to newest-first when those filters are set.",
     inputSchema: ListBillsInputSchema.shape,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     handler: listBills,
@@ -318,7 +323,8 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "freeagent_list_timeslips",
     title: "List FreeAgent Timeslips",
-    description: "List timeslips in your FreeAgent account with filtering and pagination.",
+    description:
+      "List timeslips (read-only). Pass updated_since or days_back for change-detection polls; each row includes updated_at.",
     inputSchema: ListTimeslipsInputSchema.shape,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     handler: listTimeslips,
@@ -369,7 +375,7 @@ export const toolDefinitions: ToolDefinition[] = [
     name: "freeagent_list_bank_transactions",
     title: "List FreeAgent Bank Transactions",
     description:
-      "List bank transactions for a bank account (read-only). Pass updated_since (ISO timestamp) or days_back for change-detection polls suitable for event-based MCP watches; each row includes updated_at.",
+      "List bank transactions (read-only). Pass updated_since or days_back for change-detection polls; omit bank_account with those filters to fan out across all accounts. Each row includes updated_at and bank_account.",
     inputSchema: ListBankTransactionsInputSchema.shape,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     handler: listBankTransactions,
@@ -469,7 +475,8 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "freeagent_list_tasks",
     title: "List FreeAgent Tasks",
-    description: "List tasks in your FreeAgent account with filtering and pagination.",
+    description:
+      "List tasks (read-only). Pass updated_since or days_back for change-detection polls; JSON includes watch.suggested_next_updated_since.",
     inputSchema: ListTasksInputSchema.shape,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     handler: listTasks,

@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  applyChangeDetectionQuery,
+  buildWatchMeta,
   mapPool,
   resolveListSort,
   resolveUpdatedSince,
@@ -73,5 +75,36 @@ describe("mapPool", () => {
     });
     expect(results).toEqual([10, 20, 30, 40]);
     expect(seen).toHaveLength(4);
+  });
+});
+
+describe("buildWatchMeta", () => {
+  it("uses the max updated_at as the next cursor", () => {
+    expect(
+      buildWatchMeta(
+        [
+          { updated_at: "2026-12-01T00:00:00.000Z" },
+          { updated_at: "2026-12-02T05:00:00.000Z" }
+        ],
+        "2026-12-01T00:00:00Z"
+      )
+    ).toEqual({
+      suggested_next_updated_since: "2026-12-02T05:00:00.000Z",
+      row_count: 2
+    });
+  });
+});
+
+describe("applyChangeDetectionQuery", () => {
+  it("writes updated_since and optional API sort onto query params", () => {
+    const q: Record<string, string | number> = { page: 1 };
+    const result = applyChangeDetectionQuery(
+      q,
+      { updated_since: "2026-12-02T06:00:00Z" },
+      { passSortToApi: true }
+    );
+    expect(q.updated_since).toBe("2026-12-02T06:00:00Z");
+    expect(q.sort).toBe("-updated_at");
+    expect(result.resolvedSort).toBe("-updated_at");
   });
 });

@@ -19,11 +19,82 @@ import type {
 import { formatResponse, createPaginationMetadata, extractIdFromUrl } from "../services/formatter.js";
 import { shapeNestedBankTransactionExplanation } from "../services/explanation-attachments.js";
 import {
+  buildWatchMeta,
+  mapPool,
   resolveListSort,
   resolveUpdatedSince,
   sortByListOption
 } from "../services/change-detection.js";
 import { resourcePath } from "../utils/resource-path.js";
+
+const BANK_TXN_FANOUT_CONCURRENCY = 4;
+const BANK_TXN_FANOUT_MAX_PAGES_PER_ACCOUNT = 5;
+
+function shapeBankTransactionListRow(txn: FreeAgentBankTransaction) {
+  return {
+    url: txn.url,
+    dated_on: txn.dated_on,
+    description: txn.description,
+    amount: txn.amount ?? txn.gross_value,
+    unexplained_amount: txn.unexplained_amount,
+    is_manual: txn.is_manual,
+    bank_account: txn.bank_account,
+    created_at: txn.created_at,
+    updated_at: txn.updated_at,
+    bank_transaction_explanations: (txn.bank_transaction_explanations || []).map(
+      shapeNestedBankTransactionExplanation
+    )
+  };
+}
+
+async function fetchBankTransactionsForAccount(
+  client: FreeAgentApiClient,
+  bankAccount: string,
+  baseQuery: Record<string, string>,
+  options: { page: number; perPage: number; fetchAllPages: boolean }
+): Promise<{ transactions: FreeAgentBankTransaction[]; totalCount?: number; hasMore: boolean }> {
+  if (!options.fetchAllPages) {
+    const response = await client.get<{ bank_transactions: FreeAgentBankTransaction[] }>(
+      "/bank_transactions",
+      {
+        ...baseQuery,
+        bank_account: bankAccount,
+        page: options.page.toString(),
+        per_page: options.perPage.toString()
+      }
+    );
+    const pagination = client.parsePaginationHeaders(response.headers);
+    return {
+      transactions: response.data.bank_transactions || [],
+      totalCount: pagination.totalCount,
+      hasMore: pagination.hasMore
+    };
+  }
+
+  const all: FreeAgentBankTransaction[] = [];
+  let page = 1;
+  let totalCount: number | undefined;
+  let hasMore = false;
+  while (page <= BANK_TXN_FANOUT_MAX_PAGES_PER_ACCOUNT) {
+    const response = await client.get<{ bank_transactions: FreeAgentBankTransaction[] }>(
+      "/bank_transactions",
+      {
+        ...baseQuery,
+        bank_account: bankAccount,
+        page: page.toString(),
+        per_page: "100"
+      }
+    );
+    const batch = response.data.bank_transactions || [];
+    all.push(...batch);
+    const pagination = client.parsePaginationHeaders(response.headers);
+    totalCount = pagination.totalCount;
+    hasMore = pagination.hasMore;
+    if (!pagination.hasMore || batch.length === 0) break;
+    page += 1;
+  }
+  return { transactions: all, totalCount, hasMore };
+}
 
 /**
  * List all bank accounts
@@ -140,10 +211,9 @@ export async function getBankAccount(
 }
 
 /**
- * List bank transactions for a specific bank account.
- *
- * Pass `updated_since` (ISO) or `days_back` for change-detection polls.
- * Annotated read-only so MCP hosts can register event-based watches.
+ * List bank transactions for a bank account — or across all accounts when
+ * `bank_account` is omitted and a change filter (`updated_since` / `days_back`
+ * / `from_date`) is provided.
  */
 export async function listBankTransactions(
   client: FreeAgentApiClient,
@@ -164,56 +234,82 @@ export async function listBankTransactions(
 
   const resolvedUpdatedSince = resolveUpdatedSince({ updated_since, days_back });
   const resolvedSort = resolveListSort(sort, Boolean(resolvedUpdatedSince));
+  const fanOut = !bank_account;
 
-  const queryParams: Record<string, string> = {
-    bank_account: bank_account,
-    page: page.toString(),
-    per_page: per_page.toString()
-  };
+  if (fanOut && !resolvedUpdatedSince && !from_date) {
+    throw new Error(
+      "bank_account is required unless you pass updated_since, days_back, or from_date for a multi-account change-detection poll."
+    );
+  }
 
-  if (from_date) queryParams.from_date = from_date;
-  if (to_date) queryParams.to_date = to_date;
-  if (resolvedUpdatedSince) queryParams.updated_since = resolvedUpdatedSince;
-  if (view) queryParams.view = view;
+  const baseQuery: Record<string, string> = {};
+  if (from_date) baseQuery.from_date = from_date;
+  if (to_date) baseQuery.to_date = to_date;
+  if (resolvedUpdatedSince) baseQuery.updated_since = resolvedUpdatedSince;
+  if (view) baseQuery.view = view;
 
-  const response = await client.get<{ bank_transactions: FreeAgentBankTransaction[] }>(
-    "/bank_transactions",
-    queryParams
-  );
-  let transactions = response.data.bank_transactions || [];
-  const pagination = client.parsePaginationHeaders(response.headers);
-  transactions = sortByListOption(transactions, resolvedSort);
+  let totalCount: number | undefined;
+  let hasMore = false;
+  let nextPage: number | undefined;
+  let accountsCovered: number | undefined;
+  let transactions: FreeAgentBankTransaction[];
+
+  if (fanOut) {
+    const accountsResponse = await client.get<{ bank_accounts: FreeAgentBankAccount[] }>(
+      "/bank_accounts"
+    );
+    const accounts = accountsResponse.data.bank_accounts || [];
+    accountsCovered = accounts.length;
+    const perAccount = await mapPool(accounts, BANK_TXN_FANOUT_CONCURRENCY, async (account) =>
+      fetchBankTransactionsForAccount(client, account.url, baseQuery, {
+        page: 1,
+        perPage: 100,
+        fetchAllPages: true
+      })
+    );
+    const merged = perAccount.flatMap((r) => r.transactions);
+    const deduped = [
+      ...new Map(merged.map((txn) => [txn.url, txn])).values()
+    ];
+    const sorted = sortByListOption(deduped, resolvedSort);
+    totalCount = sorted.length;
+    const start = (page - 1) * per_page;
+    transactions = sorted.slice(start, start + per_page);
+    hasMore = start + per_page < sorted.length;
+    nextPage = hasMore ? page + 1 : undefined;
+  } else {
+    const result = await fetchBankTransactionsForAccount(client, bank_account!, baseQuery, {
+      page,
+      perPage: per_page,
+      fetchAllPages: false
+    });
+    transactions = sortByListOption(result.transactions, resolvedSort);
+    totalCount = result.totalCount;
+    hasMore = result.hasMore;
+    nextPage = hasMore ? page + 1 : undefined;
+  }
+
+  const shaped = transactions.map(shapeBankTransactionListRow);
 
   return formatResponse(
     {
-      transactions: transactions.map((txn: FreeAgentBankTransaction) => ({
-        url: txn.url,
-        dated_on: txn.dated_on,
-        description: txn.description,
-        amount: txn.amount,
-        unexplained_amount: txn.unexplained_amount,
-        is_manual: txn.is_manual,
-        bank_account: txn.bank_account,
-        created_at: txn.created_at,
-        updated_at: txn.updated_at,
-        bank_transaction_explanations: (txn.bank_transaction_explanations || []).map(
-          shapeNestedBankTransactionExplanation
-        )
-      })),
+      transactions: shaped,
       filters: {
-        bank_account,
+        bank_account: bank_account ?? null,
         from_date: from_date ?? null,
         to_date: to_date ?? null,
         updated_since: resolvedUpdatedSince ?? null,
         view: view ?? null,
-        sort: resolvedSort ?? null
+        sort: resolvedSort ?? null,
+        accounts_covered: accountsCovered ?? null
       },
+      watch: buildWatchMeta(shaped, resolvedUpdatedSince),
       pagination: {
         page,
         per_page,
-        total_count: pagination.totalCount,
-        has_more: pagination.hasMore,
-        next_page: pagination.nextPage
+        total_count: totalCount,
+        has_more: hasMore,
+        next_page: nextPage
       }
     },
     response_format,
@@ -222,30 +318,33 @@ export async function listBankTransactions(
 
       if (resolvedUpdatedSince) {
         lines.push(`Updated since: ${resolvedUpdatedSince}`);
+        if (accountsCovered != null) {
+          lines.push(`Accounts covered: ${accountsCovered}`);
+        }
         lines.push("");
       }
 
-      if (pagination.totalCount !== undefined) {
+      if (totalCount !== undefined) {
         lines.push(
           createPaginationMetadata({
             page,
             perPage: per_page,
-            totalCount: pagination.totalCount,
-            hasMore: pagination.hasMore,
-            nextPage: pagination.nextPage
+            totalCount,
+            hasMore,
+            nextPage
           })
         );
         lines.push("");
       }
 
-      if (transactions.length === 0) {
+      if (shaped.length === 0) {
         lines.push("No transactions found matching the criteria.");
         return lines.join("\n");
       }
 
-      for (const txn of transactions) {
+      for (const txn of shaped) {
         const id = extractIdFromUrl(txn.url);
-        const amount = parseFloat(txn.amount || txn.gross_value || "0");
+        const amount = parseFloat(txn.amount || "0");
         const amountStr = amount >= 0 ? `+${amount}` : `${amount}`;
         const desc = txn.description || "No description";
         const unexplained = parseFloat(txn.unexplained_amount || "0");
@@ -256,17 +355,17 @@ export async function listBankTransactions(
           explanations.length > 0
             ? ` (${explanations.length} explanation${explanations.length > 1 ? "s" : ""})`
             : "";
-        const shaped = explanations.map(shapeNestedBankTransactionExplanation);
-        const withReceipts = shaped.filter((e) => e.has_attachment).length;
+        const withReceipts = explanations.filter((e) => e.has_attachment).length;
 
         lines.push(`## ${txn.dated_on} - ${amountStr}${status}${explanationCount} (ID: ${id})`);
         lines.push(`${desc}${manual}`);
+        if (txn.bank_account) lines.push(`Bank account: ${txn.bank_account}`);
         if (txn.updated_at) lines.push(`Updated: ${txn.updated_at}`);
         if (unexplained !== 0) {
           lines.push(`*Unexplained amount: ${unexplained}*`);
         }
-        if (shaped.length > 0) {
-          const urls = shaped.map((e) => String(e.url ?? "")).filter(Boolean);
+        if (explanations.length > 0) {
+          const urls = explanations.map((e) => String(e.url ?? "")).filter(Boolean);
           lines.push(`Explanations: ${urls.join(", ")}`);
           if (withReceipts > 0) {
             lines.push(`Receipts: ${withReceipts} explanation(s) have attachment(s)`);
