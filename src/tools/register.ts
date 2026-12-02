@@ -368,7 +368,8 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "freeagent_list_bank_transactions",
     title: "List FreeAgent Bank Transactions",
-    description: "List bank transactions for a specific bank account with pagination and filtering.",
+    description:
+      "List bank transactions for a bank account (read-only). Pass updated_since (ISO timestamp) or days_back for change-detection polls suitable for event-based MCP watches; each row includes updated_at.",
     inputSchema: ListBankTransactionsInputSchema.shape,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     handler: listBankTransactions,
@@ -387,7 +388,7 @@ export const toolDefinitions: ToolDefinition[] = [
     name: "freeagent_list_bank_transaction_explanations",
     title: "List FreeAgent Bank Transaction Explanations",
     description:
-      "List bank transaction explanations showing how transactions were categorized or linked to invoices, bills, or transfers. Each row reports `has_attachment`, `attachment_count`, and attachment URLs so one call shows which transactions still need a receipt. For file names/sizes use freeagent_list_bank_transaction_explanation_attachments or freeagent_get_bank_transaction_explanation.",
+      "List bank transaction explanations (read-only, suitable for event-based MCP watches). Pass updated_since (full ISO timestamp, e.g. 2026-12-02T06:00:00Z) or days_back to return only new/edited rows without drifting; omit bank_account to cover every account in one call. Results default to newest-first when change filters are set. Each row includes updated_at, receipt_reference (empty string if none), bank_account, has_attachment, and attachment URLs. Set include_bank_transaction=true to also hydrate bank_transaction_description. For file names/sizes use freeagent_list_bank_transaction_explanation_attachments or freeagent_get_bank_transaction_explanation.",
     inputSchema: ListBankTransactionExplanationsInputSchema.shape,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     handler: listBankTransactionExplanations,

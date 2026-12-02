@@ -178,9 +178,9 @@ Receipts accept exactly one of `attachment.path` (local `FREEAGENT_ATTACHMENTS_D
 |------|-------------|-----------|
 | `freeagent_list_bank_accounts` | List all bank accounts | Yes |
 | `freeagent_get_bank_account` | Get bank account details | Yes |
-| `freeagent_list_bank_transactions` | List transactions for an account | Yes |
+| `freeagent_list_bank_transactions` | List transactions for an account (`updated_since` / `days_back` for watches) | Yes |
 | `freeagent_get_bank_transaction` | Get bank transaction details (nested explanations include `has_attachment`) | Yes |
-| `freeagent_list_bank_transaction_explanations` | List explanations (each row: `has_attachment` / attachment URLs) | Yes |
+| `freeagent_list_bank_transaction_explanations` | List explanations (`updated_since`, newest-first, all accounts; watch-friendly fields) | Yes |
 | `freeagent_get_bank_transaction_explanation` | Get explanation details (inc. attachment metadata) | Yes |
 | `freeagent_list_bank_transaction_explanation_attachments` | List file name/size/type for an explanation's receipts | Yes |
 | `freeagent_create_bank_transaction_explanation` | Explain/categorize a bank transaction (optional receipts) | No |

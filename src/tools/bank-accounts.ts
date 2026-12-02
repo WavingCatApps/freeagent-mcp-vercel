@@ -18,6 +18,11 @@ import type {
 } from "../schemas/index.js";
 import { formatResponse, createPaginationMetadata, extractIdFromUrl } from "../services/formatter.js";
 import { shapeNestedBankTransactionExplanation } from "../services/explanation-attachments.js";
+import {
+  resolveListSort,
+  resolveUpdatedSince,
+  sortByListOption
+} from "../services/change-detection.js";
 import { resourcePath } from "../utils/resource-path.js";
 
 /**
@@ -135,15 +140,31 @@ export async function getBankAccount(
 }
 
 /**
- * List bank transactions for a specific bank account
+ * List bank transactions for a specific bank account.
+ *
+ * Pass `updated_since` (ISO) or `days_back` for change-detection polls.
+ * Annotated read-only so MCP hosts can register event-based watches.
  */
 export async function listBankTransactions(
   client: FreeAgentApiClient,
   params: ListBankTransactionsInput
 ): Promise<string> {
-  const { bank_account, page, per_page, from_date, to_date, view, response_format } = params;
+  const {
+    bank_account,
+    page,
+    per_page,
+    from_date,
+    to_date,
+    updated_since,
+    days_back,
+    view,
+    sort,
+    response_format
+  } = params;
 
-  // Build query parameters
+  const resolvedUpdatedSince = resolveUpdatedSince({ updated_since, days_back });
+  const resolvedSort = resolveListSort(sort, Boolean(resolvedUpdatedSince));
+
   const queryParams: Record<string, string> = {
     bank_account: bank_account,
     page: page.toString(),
@@ -152,16 +173,17 @@ export async function listBankTransactions(
 
   if (from_date) queryParams.from_date = from_date;
   if (to_date) queryParams.to_date = to_date;
+  if (resolvedUpdatedSince) queryParams.updated_since = resolvedUpdatedSince;
   if (view) queryParams.view = view;
 
   const response = await client.get<{ bank_transactions: FreeAgentBankTransaction[] }>(
     "/bank_transactions",
     queryParams
   );
-  const transactions = response.data.bank_transactions || [];
+  let transactions = response.data.bank_transactions || [];
   const pagination = client.parsePaginationHeaders(response.headers);
+  transactions = sortByListOption(transactions, resolvedSort);
 
-  // Format response
   return formatResponse(
     {
       transactions: transactions.map((txn: FreeAgentBankTransaction) => ({
@@ -172,10 +194,20 @@ export async function listBankTransactions(
         unexplained_amount: txn.unexplained_amount,
         is_manual: txn.is_manual,
         bank_account: txn.bank_account,
+        created_at: txn.created_at,
+        updated_at: txn.updated_at,
         bank_transaction_explanations: (txn.bank_transaction_explanations || []).map(
           shapeNestedBankTransactionExplanation
         )
       })),
+      filters: {
+        bank_account,
+        from_date: from_date ?? null,
+        to_date: to_date ?? null,
+        updated_since: resolvedUpdatedSince ?? null,
+        view: view ?? null,
+        sort: resolvedSort ?? null
+      },
       pagination: {
         page,
         per_page,
@@ -187,6 +219,11 @@ export async function listBankTransactions(
     response_format,
     () => {
       const lines: string[] = ["# Bank Transactions", ""];
+
+      if (resolvedUpdatedSince) {
+        lines.push(`Updated since: ${resolvedUpdatedSince}`);
+        lines.push("");
+      }
 
       if (pagination.totalCount !== undefined) {
         lines.push(
@@ -208,25 +245,29 @@ export async function listBankTransactions(
 
       for (const txn of transactions) {
         const id = extractIdFromUrl(txn.url);
-        const amount = parseFloat(txn.amount || txn.gross_value || '0');
+        const amount = parseFloat(txn.amount || txn.gross_value || "0");
         const amountStr = amount >= 0 ? `+${amount}` : `${amount}`;
-        const desc = txn.description || 'No description';
-        const unexplained = parseFloat(txn.unexplained_amount || '0');
-        const status = unexplained !== 0 ? ' ⚠️ UNEXPLAINED' : ' ✓ Explained';
-        const manual = txn.is_manual ? ' [MANUAL]' : '';
+        const desc = txn.description || "No description";
+        const unexplained = parseFloat(txn.unexplained_amount || "0");
+        const status = unexplained !== 0 ? " ⚠️ UNEXPLAINED" : " ✓ Explained";
+        const manual = txn.is_manual ? " [MANUAL]" : "";
         const explanations = txn.bank_transaction_explanations || [];
-        const explanationCount = explanations.length > 0 ? ` (${explanations.length} explanation${explanations.length > 1 ? 's' : ''})` : '';
+        const explanationCount =
+          explanations.length > 0
+            ? ` (${explanations.length} explanation${explanations.length > 1 ? "s" : ""})`
+            : "";
         const shaped = explanations.map(shapeNestedBankTransactionExplanation);
         const withReceipts = shaped.filter((e) => e.has_attachment).length;
 
         lines.push(`## ${txn.dated_on} - ${amountStr}${status}${explanationCount} (ID: ${id})`);
         lines.push(`${desc}${manual}`);
+        if (txn.updated_at) lines.push(`Updated: ${txn.updated_at}`);
         if (unexplained !== 0) {
           lines.push(`*Unexplained amount: ${unexplained}*`);
         }
         if (shaped.length > 0) {
           const urls = shaped.map((e) => String(e.url ?? "")).filter(Boolean);
-          lines.push(`Explanations: ${urls.join(', ')}`);
+          lines.push(`Explanations: ${urls.join(", ")}`);
           if (withReceipts > 0) {
             lines.push(`Receipts: ${withReceipts} explanation(s) have attachment(s)`);
           }
