@@ -37,6 +37,7 @@ See [OAUTH_SETUP.md](./OAUTH_SETUP.md) for complete OAuth configuration instruct
    - `FREEAGENT_CLIENT_SECRET`: Your FreeAgent OAuth Client Secret
    - `JWT_SECRET`: A long random string (required — signs OAuth JWTs across serverless instances; `openssl rand -hex 32`)
    - `FREEAGENT_USE_SANDBOX`: Set to `true` for sandbox, `false` for production
+   - `FREEAGENT_ACCESS_MODE` (optional): `read`, `books`, or `full` (default `full`). Restricts the catalog in this server; FreeAgent OAuth is unchanged. See the README.
    - `PRODUCTION_URL` (optional on production): Production hostname without scheme, e.g. `your-project.vercel.app`. Preview OAuth uses the request host / `VERCEL_URL` (short per-deploy URL).
 
 #### Optional: out-of-band receipt uploads (S3-compatible)

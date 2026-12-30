@@ -14,6 +14,13 @@ import type { FreeAgentApiClient } from "../services/api-client.js";
 import type { ToolContext, ToolDefinition } from "./register.js";
 import type { SearchToolsInput, CallToolInput } from "../schemas/index.js";
 import { shapeToInputJsonSchema } from "./json-schema.js";
+import {
+  accessDeniedMessage,
+  isToolAllowed,
+  stripConfirmFlag,
+  withConfirmationSchema,
+} from "./access-policy.js";
+import { ensureHumanConfirmation } from "./confirm-action.js";
 
 interface ToolMatch {
   tool: ToolDefinition;
@@ -198,8 +205,8 @@ export async function callTool(
   ctx: ToolContext
 ): Promise<string> {
   const { name, arguments: args } = params;
-  const tool = catalog.find((t) => t.name === name);
-  if (!tool) {
+  const rawTool = catalog.find((t) => t.name === name);
+  if (!rawTool) {
     const available = catalog.map((t) => t.name).slice(0, 10).join(", ");
     throw new Error(
       `Unknown tool '${name}'. Use freeagent_search_tools to discover tool names. ` +
@@ -207,6 +214,11 @@ export async function callTool(
     );
   }
 
+  if (!isToolAllowed(rawTool)) {
+    throw new Error(accessDeniedMessage(rawTool.name));
+  }
+
+  const tool = withConfirmationSchema(rawTool);
   const schema = z.object(tool.inputSchema);
   const parsed = schema.safeParse(args);
   if (!parsed.success) {
@@ -216,5 +228,6 @@ export async function callTool(
     throw new Error(`Invalid arguments for ${name}:\n${issues}`);
   }
 
-  return tool.handler(apiClient, parsed.data, ctx);
+  const confirmed = await ensureHumanConfirmation(tool, parsed.data, ctx);
+  return tool.handler(apiClient, stripConfirmFlag(confirmed), ctx);
 }
