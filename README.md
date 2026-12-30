@@ -14,6 +14,7 @@ A [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server for the
 - **MCP elicitation**: `create_invoice` falls back to a form elicitation when `contact` is omitted (on clients that support it)
 - **Human confirmation**: deletes, outbound email, Direct Debit, tax/payroll filing, account locks, journals, user admin, CIS, and sales-tax period writes run only after the person approves through MCP elicitation. A `confirm` flag sent by the agent is not accepted. If the client cannot show a confirmation prompt, the action is refused
 - **Access mode** (`FREEAGENT_ACCESS_MODE`): `read`, `books`, or `full` (default). Enforced in this server — FreeAgent OAuth has no scopes, and MCP tokens are unchanged
+- **Write audit log**: each write (success, denial, or failure) emits one JSON line on stderr with tool name, resource ids, client id, and a short summary. Tokens and attachment bytes are never logged. Most useful on stdio, Docker, or other hosts that retain logs; Vercel Hobby keeps runtime logs for about an hour
 - **Two deployment modes**: local (stdio) or cloud (Vercel serverless via Streamable HTTP)
 - **OAuth 2.0**: stateless JWT-based auth for serverless, or direct token for local use
 - **Receipt attachments without model base64**: local `attachment.path` under `FREEAGENT_ATTACHMENTS_DIR`, remote S3-compatible `upload_id` staging, or inline `data` fallback
@@ -122,6 +123,14 @@ export FREEAGENT_ACCESS_MODE=books   # read | books | full (default: full)
 | `full` | The complete catalog |
 
 High-impact tools in `full` mode still need a human yes, and that yes has to come from outside the agent. If the MCP client supports form elicitation, the server asks the person directly. A `confirm` flag in the tool arguments is ignored. On this Vercel deploy the transport is stateless JSON, so elicitation is often unavailable; those actions are then refused rather than accepted on the agent's say-so. For a client that cannot elicit, set `FREEAGENT_ACCESS_MODE=books` so the high-impact tools are hidden entirely, or perform the action in FreeAgent. An unrecognised `FREEAGENT_ACCESS_MODE` value fails closed to `read`.
+
+Writes also produce a structured audit line on stderr (`component: "freeagent-audit"`). Example:
+
+```json
+{"timestamp":"2026-12-30T08:21:00.000Z","component":"freeagent-audit","access_mode":"books","tool":"freeagent_create_invoice","client_id":"stdio","resource_ids":{"contact":"7"},"outcome":"ok","summary":"✅ Invoice created successfully: 12"}
+```
+
+Read tools are not logged. Stderr is used so local stdio MCP JSON-RPC on stdout is not disturbed. Collect these lines with whatever log sink the host already uses.
 
 ## Available Tools
 
@@ -347,6 +356,7 @@ FreeAgent does not publish a full catalogue of error codes ([forum](https://api-
 - PKCE is used for the OAuth authorization flow
 - Strict Zod schemas reject unexpected input fields
 - Bearer auth middleware protects all MCP endpoints
+- Write tool calls emit a stderr audit line without tokens or attachment payloads
 - Local `attachment.path` is confined to `FREEAGENT_ATTACHMENTS_DIR` (symlink-safe; default-deny when unset)
 - Staged `upload_id` tokens are short-lived JWTs signed with `JWT_SECRET`; configure a bucket lifecycle rule under `UPLOAD_S3_KEY_PREFIX` for abandoned objects
 

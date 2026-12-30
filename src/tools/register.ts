@@ -64,16 +64,21 @@ import {
 import { searchTools, callTool } from "./tool-search.js";
 import { gapToolDefinitions } from "./gap-tools.js";
 import {
-  accessDeniedMessage,
-  isToolAllowed,
   resolveAccessMode,
   visibleToolDefinitions,
 } from "./access-policy.js";
-import { ensureHumanConfirmation } from "./confirm-action.js";
+import { dispatchTool } from "./dispatch.js";
+
+export { dispatchTool };
 
 export interface ToolContext {
   clientSupportsElicitation: boolean;
   elicit: (params: ElicitRequestFormParams) => Promise<ElicitResult>;
+  clientId?: string;
+}
+
+export interface RegisterToolsOptions {
+  clientId?: string;
 }
 
 export interface ToolDefinition {
@@ -612,12 +617,17 @@ export function isToolSearchMode(): boolean {
  * @param server - The McpServer to register tools on
  * @param apiClient - The FreeAgent API client to use for API calls
  */
-export function registerAllTools(server: McpServer, apiClient: FreeAgentApiClient): void {
+export function registerAllTools(
+  server: McpServer,
+  apiClient: FreeAgentApiClient,
+  options: RegisterToolsOptions = {}
+): void {
   const ctx: ToolContext = {
     get clientSupportsElicitation(): boolean {
       return Boolean(server.server.getClientCapabilities()?.elicitation);
     },
     elicit: (params) => server.server.elicitInput(params),
+    clientId: options.clientId,
   };
 
   const tools = isToolSearchMode()
@@ -657,25 +667,6 @@ export function registerAllTools(server: McpServer, apiClient: FreeAgentApiClien
  * SDK's toJsonSchemaCompat path (zod/v4-mini), which can throw under the
  * Vercel Node bundler even when the same schemas convert fine locally.
  */
-/**
- * Shared dispatch: access-mode check, human confirmation, then the handler.
- * Used by both direct registration and (via callTool) tool-search mode.
- */
-export async function dispatchTool(
-  tool: ToolDefinition,
-  apiClient: FreeAgentApiClient,
-  params: unknown,
-  ctx: ToolContext
-): Promise<string> {
-  if (tool.name !== "freeagent_search_tools" && tool.name !== "freeagent_call_tool") {
-    if (!isToolAllowed(tool)) {
-      throw new Error(accessDeniedMessage(tool.name));
-    }
-  }
-  const confirmedParams = await ensureHumanConfirmation(tool, params, ctx);
-  return tool.handler(apiClient, confirmedParams, ctx);
-}
-
 function installSafeToolsListHandler(server: McpServer, tools: ToolDefinition[]): void {
   server.server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: tools.map((tool) => ({
