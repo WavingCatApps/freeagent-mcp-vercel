@@ -13,18 +13,10 @@
  * - full  — the complete catalog (default, preserves existing deployments)
  */
 
-import { z } from "zod";
 import type { ToolDefinition } from "./register.js";
 
 export const ACCESS_MODES = ["read", "books", "full"] as const;
 export type AccessMode = (typeof ACCESS_MODES)[number];
-
-export const ConfirmInputSchema = z
-  .boolean()
-  .optional()
-  .describe(
-    "Set true only after the user has explicitly approved this exact action in this conversation. Ignored when the client supports MCP elicitation — the server always asks the person directly in that case."
-  );
 
 /**
  * Tools that stay hidden unless FREEAGENT_ACCESS_MODE=full.
@@ -76,7 +68,7 @@ export const FULL_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 const CONFIRMATION_SUFFIX =
-  " Requires human confirmation: the server asks via MCP elicitation when the client supports it; otherwise pass confirm=true only after the user explicitly approves this exact action.";
+  " Requires approval from the person through MCP elicitation. A confirm flag sent by the agent is not accepted. If the client cannot show a confirmation prompt, the action is refused.";
 
 export function resolveAccessMode(
   raw: string | undefined = process.env.FREEAGENT_ACCESS_MODE
@@ -142,10 +134,6 @@ export function withConfirmationSchema(tool: ToolDefinition): ToolDefinition {
   return {
     ...tool,
     description,
-    inputSchema: {
-      ...(tool.inputSchema as Record<string, unknown>),
-      confirm: ConfirmInputSchema,
-    },
   };
 }
 
@@ -163,11 +151,4 @@ export function stripConfirmFlag(params: unknown): Record<string, unknown> {
   const rest = { ...(params as Record<string, unknown>) };
   delete rest.confirm;
   return rest;
-}
-
-export function readConfirmFlag(params: unknown): boolean {
-  if (params == null || typeof params !== "object" || Array.isArray(params)) {
-    return false;
-  }
-  return (params as Record<string, unknown>).confirm === true;
 }

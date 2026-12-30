@@ -1,14 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ToolContext, ToolDefinition } from "./register.js";
 import { ensureHumanConfirmation, summariseHighImpactAction } from "./confirm-action.js";
-import { ConfirmInputSchema } from "./access-policy.js";
 
 function highImpactTool(): ToolDefinition {
   return {
     name: "freeagent_delete_invoice",
     title: "FreeAgent Delete Invoice",
     description: "Delete an invoice.",
-    inputSchema: { confirm: ConfirmInputSchema },
+    inputSchema: {},
     annotations: {
       readOnlyHint: false,
       destructiveHint: true,
@@ -72,38 +71,37 @@ describe("ensureHumanConfirmation", () => {
     ).rejects.toThrow(/declined/);
   });
 
-  it("requires confirm=true when elicitation is unavailable", async () => {
+  it("refuses high-impact actions when elicitation is unavailable, even with confirm=true", async () => {
     const ctx: ToolContext = {
       clientSupportsElicitation: false,
       elicit: vi.fn(),
     };
     await expect(
       ensureHumanConfirmation(highImpactTool(), { invoice_id: "42" }, ctx)
-    ).rejects.toThrow(/confirm=true/);
+    ).rejects.toThrow(/cannot show an MCP confirmation prompt/);
 
-    const params = await ensureHumanConfirmation(
-      highImpactTool(),
-      { invoice_id: "42", confirm: true },
-      ctx
-    );
-    expect(params).toEqual({ invoice_id: "42" });
+    await expect(
+      ensureHumanConfirmation(
+        highImpactTool(),
+        { invoice_id: "42", confirm: true },
+        ctx
+      )
+    ).rejects.toThrow(/confirm flag sent by the agent is not accepted/);
+    expect(ctx.elicit).not.toHaveBeenCalled();
   });
 
-  it("falls back to confirm=true if elicitation cannot run on this transport", async () => {
+  it("refuses if elicitation cannot run on this transport, even with confirm=true", async () => {
     const elicit = vi.fn(async () => {
       throw new Error("Client does not support form elicitation.");
     });
     const ctx: ToolContext = { clientSupportsElicitation: true, elicit };
     await expect(
-      ensureHumanConfirmation(highImpactTool(), { invoice_id: "9" }, ctx)
-    ).rejects.toThrow(/confirm=true/);
-
-    const params = await ensureHumanConfirmation(
-      highImpactTool(),
-      { invoice_id: "9", confirm: true },
-      ctx
-    );
-    expect(params).toEqual({ invoice_id: "9" });
+      ensureHumanConfirmation(
+        highImpactTool(),
+        { invoice_id: "9", confirm: true },
+        ctx
+      )
+    ).rejects.toThrow(/cannot show an MCP confirmation prompt/);
   });
 });
 

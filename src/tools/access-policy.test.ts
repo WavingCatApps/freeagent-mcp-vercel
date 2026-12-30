@@ -65,13 +65,13 @@ describe("access catalog filtering", () => {
     expect(missing).toEqual([]);
   });
 
-  it("adds confirm to high-impact tool schemas", () => {
+  it("marks high-impact tools as requiring elicitation approval", () => {
     const del = toolDefinitions.find((tool) => tool.name === "freeagent_delete_invoice")!;
     const guarded = withConfirmationSchema(del);
-    expect(guarded.inputSchema).toHaveProperty("confirm");
-    expect(guarded.description).toMatch(/Requires human confirmation/);
+    expect(guarded.inputSchema).not.toHaveProperty("confirm");
+    expect(guarded.description).toMatch(/Requires approval from the person through MCP elicitation/);
     const list = toolDefinitions.find((tool) => tool.name === "freeagent_list_invoices")!;
-    expect(withConfirmationSchema(list).inputSchema).not.toHaveProperty("confirm");
+    expect(withConfirmationSchema(list).description).toBe(list.description);
   });
 
   it("treats create_expense as allowed in books and denied in read", () => {

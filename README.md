@@ -12,7 +12,7 @@ A [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server for the
 - **Intent-bundle tools**: `reconcile_bank_transaction` and `invoice_from_timeslips` collapse multi-call sequences into single tool calls and resolve human-friendly hints (names, codes, references) to FreeAgent URLs server-side. Expense create now includes the same ergonomics (`amount`/`kind`, category resolve, sole-user default); `log_expense` is deprecated.
 - **Tool-search mode** (`FREEAGENT_TOOL_SEARCH=true`): optional — collapses the catalog behind `freeagent_search_tools` / `freeagent_call_tool` for a smaller `tools/list`. Default is the full catalog (including on Vercel)
 - **MCP elicitation**: `create_invoice` falls back to a form elicitation when `contact` is omitted (on clients that support it)
-- **Human confirmation**: deletes, outbound email, Direct Debit, tax/payroll filing, account locks, journals, user admin, CIS, and sales-tax period writes ask the person first. Elicitation is used when the client supports it; otherwise the call needs `confirm=true` after the user explicitly approves
+- **Human confirmation**: deletes, outbound email, Direct Debit, tax/payroll filing, account locks, journals, user admin, CIS, and sales-tax period writes run only after the person approves through MCP elicitation. A `confirm` flag sent by the agent is not accepted. If the client cannot show a confirmation prompt, the action is refused
 - **Access mode** (`FREEAGENT_ACCESS_MODE`): `read`, `books`, or `full` (default). Enforced in this server — FreeAgent OAuth has no scopes, and MCP tokens are unchanged
 - **Two deployment modes**: local (stdio) or cloud (Vercel serverless via Streamable HTTP)
 - **OAuth 2.0**: stateless JWT-based auth for serverless, or direct token for local use
@@ -121,7 +121,7 @@ export FREEAGENT_ACCESS_MODE=books   # read | books | full (default: full)
 | `books` | Day-to-day bookkeeping, including drafts, expenses, reconciliation, and invoice/estimate transitions. Hides deletes, outbound email, Direct Debit, tax/payroll filing, account locks, journals, user admin, CIS, and sales-tax period writes |
 | `full` | The complete catalog |
 
-High-impact tools in `full` mode still need a human yes. If the MCP client supports form elicitation, the server asks directly and ignores a model-supplied `confirm` flag. On this Vercel deploy the transport is stateless JSON, so elicitation is often unavailable; in that case pass `confirm=true` only after the user has approved that exact action. An unrecognised `FREEAGENT_ACCESS_MODE` value fails closed to `read`.
+High-impact tools in `full` mode still need a human yes, and that yes has to come from outside the agent. If the MCP client supports form elicitation, the server asks the person directly. A `confirm` flag in the tool arguments is ignored. On this Vercel deploy the transport is stateless JSON, so elicitation is often unavailable; those actions are then refused rather than accepted on the agent's say-so. For a client that cannot elicit, set `FREEAGENT_ACCESS_MODE=books` so the high-impact tools are hidden entirely, or perform the action in FreeAgent. An unrecognised `FREEAGENT_ACCESS_MODE` value fails closed to `read`.
 
 ## Available Tools
 

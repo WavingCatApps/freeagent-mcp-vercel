@@ -386,7 +386,7 @@ All tools include metadata annotations:
 - **idempotentHint**: Whether repeated calls have the same effect (true for get operations, false for create)
 - **openWorldHint**: Whether the tool interacts with external systems (true for all API tools)
 
-Annotations are hints for the client. The server also enforces `FREEAGENT_ACCESS_MODE` and, for high-impact tools, human confirmation (`confirm=true` or MCP elicitation). See the README section **Access mode and high-impact confirmation**.
+Annotations are hints for the client. The server also enforces `FREEAGENT_ACCESS_MODE` and, for high-impact tools, approval from the person through MCP elicitation. A `confirm` flag sent by the agent is not accepted. See the README section **Access mode and high-impact confirmation**.
 
 ---
 

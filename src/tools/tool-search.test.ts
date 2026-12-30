@@ -313,17 +313,18 @@ describe("tool-search mode wiring", () => {
           { name: "freeagent_delete_invoice", arguments: { invoice_id: "1" } },
           mockCtx,
         )
-      ).rejects.toThrow(/confirm=true/);
+      ).rejects.toThrow(/cannot show an MCP confirmation prompt/);
       expect(spy).not.toHaveBeenCalled();
 
-      const out = await callTool(
-        toolDefinitions,
-        stubApiClient,
-        { name: "freeagent_delete_invoice", arguments: { invoice_id: "1", confirm: true } },
-        mockCtx,
-      );
-      expect(out).toBe("deleted");
-      expect(spy).toHaveBeenCalledTimes(1);
+      await expect(
+        callTool(
+          toolDefinitions,
+          stubApiClient,
+          { name: "freeagent_delete_invoice", arguments: { invoice_id: "1", confirm: true } },
+          mockCtx,
+        )
+      ).rejects.toThrow(/confirm flag sent by the agent is not accepted/);
+      expect(spy).not.toHaveBeenCalled();
     } finally {
       spy.mockRestore();
       if (original === undefined) delete process.env.FREEAGENT_ACCESS_MODE;

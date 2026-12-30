@@ -1,15 +1,14 @@
 /**
  * Human confirmation for high-impact FreeAgent tools.
  *
- * When the MCP client supports form elicitation, the server always asks the
- * person and ignores a model-supplied confirm flag. When elicitation is not
- * available (common on this server's stateless Vercel JSON transport), the
- * call proceeds only if confirm=true is passed after the user approved it.
+ * Approval must come from the person through MCP elicitation. A confirm flag
+ * supplied by the agent is ignored: the model cannot approve its own deletes,
+ * emails, Direct Debit, filing, or admin writes. If the client cannot show a
+ * confirmation prompt, the action is refused.
  */
 
 import type { ToolContext, ToolDefinition } from "./register.js";
 import {
-  readConfirmFlag,
   stripConfirmFlag,
   toolRequiresHumanConfirmation,
 } from "./access-policy.js";
@@ -60,6 +59,16 @@ function elicitationUnavailable(error: unknown): boolean {
   );
 }
 
+function confirmationUnavailableMessage(tool: ToolDefinition, summary: string): string {
+  return (
+    `${tool.name} needs approval from the person using this client (${summary}). ` +
+    "This client cannot show an MCP confirmation prompt, so the action was not run. " +
+    "A confirm flag sent by the agent is not accepted. " +
+    "Use a client that supports elicitation, set FREEAGENT_ACCESS_MODE=books to hide this tool, " +
+    "or perform the action in FreeAgent."
+  );
+}
+
 /**
  * Enforce confirmation for a high-impact tool. Returns params with `confirm`
  * stripped so the original strict Zod schemas still accept the call.
@@ -80,48 +89,40 @@ export async function ensureHumanConfirmation(
 
   const summary = summariseHighImpactAction(tool, safeParams);
 
-  if (ctx.clientSupportsElicitation) {
-    try {
-      const result = await ctx.elicit({
-        message: `Confirm this FreeAgent action? ${summary}. This can send, file, collect payment, lock the books, or permanently delete data.`,
-        requestedSchema: {
-          type: "object",
-          properties: {
-            decision: {
-              type: "string",
-              title: "Decision",
-              description: "Approve only if you want this exact action to run now.",
-              oneOf: [
-                { const: "approve", title: "Yes, do this" },
-                { const: "reject", title: "No, stop" },
-              ],
-            },
+  if (!ctx.clientSupportsElicitation) {
+    throw new Error(confirmationUnavailableMessage(tool, summary));
+  }
+
+  try {
+    const result = await ctx.elicit({
+      message: `Confirm this FreeAgent action? ${summary}. This can send, file, collect payment, lock the books, or permanently delete data.`,
+      requestedSchema: {
+        type: "object",
+        properties: {
+          decision: {
+            type: "string",
+            title: "Decision",
+            description: "Approve only if you want this exact action to run now.",
+            oneOf: [
+              { const: "approve", title: "Yes, do this" },
+              { const: "reject", title: "No, stop" },
+            ],
           },
-          required: ["decision"],
         },
-      });
+        required: ["decision"],
+      },
+    });
 
-      if (result.action !== "accept" || result.content?.decision !== "approve") {
-        throw new Error(
-          `Confirmation ${result.action === "cancel" ? "cancelled" : "declined"}; ${tool.name} was not run.`
-        );
-      }
-      return stripConfirmFlag(safeParams);
-    } catch (error) {
-      if (!elicitationUnavailable(error)) {
-        throw error;
-      }
-      // Transport or client cannot complete elicitation; fall through to confirm=true.
+    if (result.action !== "accept" || result.content?.decision !== "approve") {
+      throw new Error(
+        `Confirmation ${result.action === "cancel" ? "cancelled" : "declined"}; ${tool.name} was not run.`
+      );
     }
-  }
-
-  if (readConfirmFlag(safeParams)) {
     return stripConfirmFlag(safeParams);
+  } catch (error) {
+    if (elicitationUnavailable(error)) {
+      throw new Error(confirmationUnavailableMessage(tool, summary));
+    }
+    throw error;
   }
-
-  throw new Error(
-    `${tool.name} needs human confirmation before it runs (${summary}). ` +
-      "Ask the user to approve this exact action, then retry with confirm=true. " +
-      "Do not set confirm=true unless the user has explicitly approved it."
-  );
 }
