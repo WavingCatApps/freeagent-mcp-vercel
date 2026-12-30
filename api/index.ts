@@ -151,14 +151,14 @@ app.get("/oauth/callback", async (req: any, res: any) => {
 });
 
 // Create MCP server with tools
-function createMcpServer(freeagentToken: string): McpServer {
+function createMcpServer(freeagentToken: string, clientId?: string): McpServer {
   const server = new McpServer({
     name: "freeagent-mcp-server",
     version: "1.0.0"
   });
 
   const apiClient = new FreeAgentApiClient(freeagentToken, USE_SANDBOX);
-  registerAllTools(server, apiClient);
+  registerAllTools(server, apiClient, { clientId });
 
   return server;
 }
@@ -175,7 +175,8 @@ async function handleMcpRequest(req: any, res: any) {
       return res.status(401).json({ error: "Invalid token" });
     }
 
-    const server = createMcpServer(freeagentToken);
+    const clientId = typeof req.auth?.clientId === "string" ? req.auth.clientId : undefined;
+    const server = createMcpServer(freeagentToken, clientId);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined, // Stateless mode - no sessions needed for serverless
       // SSE response streams often finish with an empty body through Express on

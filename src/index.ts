@@ -81,7 +81,7 @@ async function main() {
   }
 
   const apiClient = new FreeAgentApiClient(accessToken, USE_SANDBOX, tokenRefresher);
-  registerAllTools(server, apiClient);
+  registerAllTools(server, apiClient, { clientId: "stdio" });
 
   // Create transport
   const transport = new StdioServerTransport();
