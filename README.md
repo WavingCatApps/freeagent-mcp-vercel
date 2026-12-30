@@ -16,7 +16,6 @@ A [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server for the
 - **Access mode** (`FREEAGENT_ACCESS_MODE`): `read`, `books`, or `full` (default). Enforced in this server — FreeAgent OAuth has no scopes, and MCP tokens are unchanged
 - **Write audit log**: each write (success, denial, or failure) emits one JSON line on stderr with tool name, resource ids, client id, and a short summary. Tokens and attachment bytes are never logged. Most useful on stdio, Docker, or other hosts that retain logs; Vercel Hobby keeps runtime logs for about an hour
 - **Three deployment modes**: local stdio, self-hosted HTTP (Docker / Apple Container / Tailscale), or Vercel serverless
-
 - **OAuth 2.0**: stateless JWT-based auth for serverless, or direct token for local use
 - **Receipt attachments without model base64**: local `attachment.path` under `FREEAGENT_ATTACHMENTS_DIR`, remote S3-compatible `upload_id` staging, or inline `data` fallback
 - **Tool annotations**: `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint` on every tool
