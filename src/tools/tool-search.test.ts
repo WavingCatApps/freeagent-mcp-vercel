@@ -281,4 +281,54 @@ describe("tool-search mode wiring", () => {
       spy.mockRestore();
     }
   });
+
+  it("refuses full-only tools when access mode is books", async () => {
+    const original = process.env.FREEAGENT_ACCESS_MODE;
+    process.env.FREEAGENT_ACCESS_MODE = "books";
+    try {
+      await expect(
+        callTool(
+          toolDefinitions,
+          stubApiClient,
+          { name: "freeagent_delete_invoice", arguments: { invoice_id: "1", confirm: true } },
+          mockCtx,
+        )
+      ).rejects.toThrow(/FREEAGENT_ACCESS_MODE=books/);
+    } finally {
+      if (original === undefined) delete process.env.FREEAGENT_ACCESS_MODE;
+      else process.env.FREEAGENT_ACCESS_MODE = original;
+    }
+  });
+
+  it("requires confirmation before dispatching a delete", async () => {
+    const original = process.env.FREEAGENT_ACCESS_MODE;
+    delete process.env.FREEAGENT_ACCESS_MODE;
+    const target = toolDefinitions.find((t) => t.name === "freeagent_delete_invoice")!;
+    const spy = vi.spyOn(target, "handler").mockResolvedValue("deleted");
+    try {
+      await expect(
+        callTool(
+          toolDefinitions,
+          stubApiClient,
+          { name: "freeagent_delete_invoice", arguments: { invoice_id: "1" } },
+          mockCtx,
+        )
+      ).rejects.toThrow(/cannot show an MCP confirmation prompt/);
+      expect(spy).not.toHaveBeenCalled();
+
+      await expect(
+        callTool(
+          toolDefinitions,
+          stubApiClient,
+          { name: "freeagent_delete_invoice", arguments: { invoice_id: "1", confirm: true } },
+          mockCtx,
+        )
+      ).rejects.toThrow(/confirm flag sent by the agent is not accepted/);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+      if (original === undefined) delete process.env.FREEAGENT_ACCESS_MODE;
+      else process.env.FREEAGENT_ACCESS_MODE = original;
+    }
+  });
 });

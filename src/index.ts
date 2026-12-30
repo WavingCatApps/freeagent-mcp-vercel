@@ -48,6 +48,7 @@ async function main() {
     environment: USE_SANDBOX ? "sandbox" : "production",
     nodeVersion: process.version,
     platform: process.platform,
+    accessMode: process.env.FREEAGENT_ACCESS_MODE?.trim() || "full",
   });
 
   // Initialize MCP server and register tools

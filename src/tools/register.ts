@@ -63,6 +63,13 @@ import {
 } from "../schemas/index.js";
 import { searchTools, callTool } from "./tool-search.js";
 import { gapToolDefinitions } from "./gap-tools.js";
+import {
+  accessDeniedMessage,
+  isToolAllowed,
+  resolveAccessMode,
+  visibleToolDefinitions,
+} from "./access-policy.js";
+import { ensureHumanConfirmation } from "./confirm-action.js";
 
 export interface ToolContext {
   clientSupportsElicitation: boolean;
@@ -551,7 +558,7 @@ export const toolSearchMetaDefinitions: ToolDefinition[] = [
       "Search the FreeAgent tool catalog and return JSONSchema definitions for matching tools. Use this to discover which tool to call before invoking freeagent_call_tool. Supports 'select:name1,name2' for direct name lookup, '+required optional' to require specific keywords, or plain keywords for a ranked search.",
     inputSchema: SearchToolsInputSchema.shape,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    handler: (_apiClient, params) => searchTools(toolDefinitions, params),
+    handler: (_apiClient, params) => searchTools(visibleToolDefinitions(toolDefinitions), params),
   },
   {
     name: "freeagent_call_tool",
@@ -563,6 +570,23 @@ export const toolSearchMetaDefinitions: ToolDefinition[] = [
     handler: (apiClient, params, ctx) => callTool(toolDefinitions, apiClient, params, ctx),
   },
 ];
+
+/** Meta-tools with access-mode-aware annotations for tools/list. */
+export function getToolSearchMetaDefinitions(): ToolDefinition[] {
+  const readOnly = resolveAccessMode() === "read";
+  return toolSearchMetaDefinitions.map((tool) =>
+    tool.name === "freeagent_call_tool"
+      ? {
+          ...tool,
+          annotations: {
+            ...tool.annotations,
+            readOnlyHint: readOnly,
+            destructiveHint: false,
+          },
+        }
+      : tool
+  );
+}
 
 /**
  * Whether tool-search mode is enabled. When true, only the two meta-tools are
@@ -596,7 +620,9 @@ export function registerAllTools(server: McpServer, apiClient: FreeAgentApiClien
     elicit: (params) => server.server.elicitInput(params),
   };
 
-  const tools = isToolSearchMode() ? toolSearchMetaDefinitions : toolDefinitions;
+  const tools = isToolSearchMode()
+    ? getToolSearchMetaDefinitions()
+    : visibleToolDefinitions(toolDefinitions);
 
   for (const tool of tools) {
     server.registerTool(
@@ -609,7 +635,7 @@ export function registerAllTools(server: McpServer, apiClient: FreeAgentApiClien
       },
       async (params: any) => {
         try {
-          const result = await tool.handler(apiClient, params, ctx);
+          const result = await dispatchTool(tool, apiClient, params, ctx);
           return { content: [{ type: "text" as const, text: result }] };
         } catch (error) {
           return { isError: true, content: [{ type: "text" as const, text: formatErrorForLLM(error as Error) }] };
@@ -631,6 +657,25 @@ export function registerAllTools(server: McpServer, apiClient: FreeAgentApiClien
  * SDK's toJsonSchemaCompat path (zod/v4-mini), which can throw under the
  * Vercel Node bundler even when the same schemas convert fine locally.
  */
+/**
+ * Shared dispatch: access-mode check, human confirmation, then the handler.
+ * Used by both direct registration and (via callTool) tool-search mode.
+ */
+export async function dispatchTool(
+  tool: ToolDefinition,
+  apiClient: FreeAgentApiClient,
+  params: unknown,
+  ctx: ToolContext
+): Promise<string> {
+  if (tool.name !== "freeagent_search_tools" && tool.name !== "freeagent_call_tool") {
+    if (!isToolAllowed(tool)) {
+      throw new Error(accessDeniedMessage(tool.name));
+    }
+  }
+  const confirmedParams = await ensureHumanConfirmation(tool, params, ctx);
+  return tool.handler(apiClient, confirmedParams, ctx);
+}
+
 function installSafeToolsListHandler(server: McpServer, tools: ToolDefinition[]): void {
   server.server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: tools.map((tool) => ({

@@ -93,6 +93,30 @@ describe("safe tools/list handler", () => {
     }
   });
 
+  it("hides write tools when FREEAGENT_ACCESS_MODE=read", async () => {
+    const originalMode = process.env.FREEAGENT_ACCESS_MODE;
+    const originalSearch = process.env.FREEAGENT_TOOL_SEARCH;
+    try {
+      process.env.FREEAGENT_ACCESS_MODE = "read";
+      delete process.env.FREEAGENT_TOOL_SEARCH;
+      const server = new McpServer({ name: "t", version: "1" });
+      registerAllTools(server, new FreeAgentApiClient("x", false));
+      const listHandler = getRequestHandler(server, "tools/list");
+      const result = (await listHandler!({ method: "tools/list", params: {} })) as {
+        tools: Array<{ name: string }>;
+      };
+      const names = result.tools.map((t) => t.name);
+      expect(names).toContain("freeagent_list_invoices");
+      expect(names).not.toContain("freeagent_create_invoice");
+      expect(names).not.toContain("freeagent_delete_invoice");
+    } finally {
+      if (originalMode === undefined) delete process.env.FREEAGENT_ACCESS_MODE;
+      else process.env.FREEAGENT_ACCESS_MODE = originalMode;
+      if (originalSearch === undefined) delete process.env.FREEAGENT_TOOL_SEARCH;
+      else process.env.FREEAGENT_TOOL_SEARCH = originalSearch;
+    }
+  });
+
   it("returns meta-tools when FREEAGENT_TOOL_SEARCH is enabled", async () => {
     const originalSearch = process.env.FREEAGENT_TOOL_SEARCH;
     try {

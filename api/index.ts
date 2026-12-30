@@ -21,8 +21,9 @@ import {
   registerAllTools,
   isToolSearchMode,
   toolDefinitions,
-  toolSearchMetaDefinitions,
+  getToolSearchMetaDefinitions,
 } from "../src/tools/register.js";
+import { resolveAccessMode, visibleToolDefinitions } from "../src/tools/access-policy.js";
 import { probeToolsListSchemas } from "../src/tools/json-schema.js";
 
 // Configuration
@@ -233,8 +234,8 @@ for (const path of ["/mcp", "/"]) {
 app.get("/health", (_req: any, res: any) => {
   const toolSearchEnv = process.env.FREEAGENT_TOOL_SEARCH;
   const listedTools = isToolSearchMode()
-    ? toolSearchMetaDefinitions
-    : toolDefinitions;
+    ? getToolSearchMetaDefinitions()
+    : visibleToolDefinitions(toolDefinitions);
   const toolsListProbe = probeToolsListSchemas(listedTools);
   res.json({
     status: "ok",
@@ -245,6 +246,7 @@ app.get("/health", (_req: any, res: any) => {
     vercel: process.env.VERCEL === "1",
     vercel_env: process.env.VERCEL_ENV ?? null,
     tool_search_mode: isToolSearchMode(),
+    access_mode: resolveAccessMode(),
     tool_search_env:
       toolSearchEnv === undefined || toolSearchEnv === ""
         ? null
@@ -258,6 +260,7 @@ app.get("/health", (_req: any, res: any) => {
       FREEAGENT_CLIENT_SECRET: Boolean(process.env.FREEAGENT_CLIENT_SECRET),
       JWT_SECRET: Boolean(process.env.JWT_SECRET),
       FREEAGENT_TOOL_SEARCH: toolSearchEnv !== undefined && toolSearchEnv !== "",
+      FREEAGENT_ACCESS_MODE: Boolean(process.env.FREEAGENT_ACCESS_MODE),
     },
   });
 });

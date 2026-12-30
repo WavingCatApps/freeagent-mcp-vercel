@@ -382,9 +382,11 @@ Create an invoice for contact [ID] dated today with [items]
 All tools include metadata annotations:
 
 - **readOnlyHint**: Whether the tool only reads data (true for list/get operations)
-- **destructiveHint**: Whether the tool deletes or destroys data (false for all current tools)
+- **destructiveHint**: Whether the tool deletes or destroys data (true for delete tools)
 - **idempotentHint**: Whether repeated calls have the same effect (true for get operations, false for create)
 - **openWorldHint**: Whether the tool interacts with external systems (true for all API tools)
+
+Annotations are hints for the client. The server also enforces `FREEAGENT_ACCESS_MODE` and, for high-impact tools, approval from the person through MCP elicitation. A `confirm` flag sent by the agent is not accepted. See the README section **Access mode and high-impact confirmation**.
 
 ---
 
