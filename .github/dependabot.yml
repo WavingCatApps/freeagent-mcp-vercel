@@ -8,6 +8,14 @@ updates:
       time: "07:00"
       timezone: "Europe/London"
     open-pull-requests-limit: 10
+    # typescript-eslint still requires `typescript` <6.1.0 as the installed
+    # package (peerDeps + hard throw on load). TS 7.1 experimental native
+    # backends need a side-by-side TS 6 install. Revisit when
+    # typescript-eslint/typescript-eslint#13496 ships a release that allows
+    # TypeScript 7 alone: then remove this ignore and retry the major bump.
+    ignore:
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     groups:
       production:
         dependency-type: "production"
