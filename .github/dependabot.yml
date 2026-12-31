@@ -21,6 +21,12 @@ updates:
         patterns:
           - "typescript"
           - "@types/*"
+      # Keep AWS SDK + Smithy on one PR — mismatched versions break tsc
+      # (see Dependabot #121/#122 nesting incompatible @smithy/types).
+      aws-sdk:
+        patterns:
+          - "@aws-sdk/*"
+          - "@smithy/*"
       linting:
         patterns:
           - "eslint"
