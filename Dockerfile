@@ -2,7 +2,7 @@
 # Official Bun multi-stage pattern: https://bun.com/guides/ecosystem/docker
 # Pin to packageManager (bun@1.4.2). Compatible with Docker and Apple Container.
 
-FROM oven/bun:1.4.2 AS base
+FROM oven/bun:1.5.0 AS base
 WORKDIR /usr/src/app
 
 FROM base AS install
