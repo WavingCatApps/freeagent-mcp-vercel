@@ -15,7 +15,7 @@ A [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server for the
 - **Human confirmation**: deletes, outbound email, Direct Debit, tax/payroll filing, account locks, journals, user admin, CIS, and sales-tax period writes run only after the person approves through MCP elicitation. A `confirm` flag sent by the agent is not accepted. If the client cannot show a confirmation prompt, the action is refused
 - **Access mode** (`FREEAGENT_ACCESS_MODE`): `read`, `books`, or `full` (default). Enforced in this server — FreeAgent OAuth has no scopes, and MCP tokens are unchanged
 - **Write audit log**: each write (success, denial, or failure) emits one JSON line on stderr with tool name, resource ids, client id, and a short summary. Tokens and attachment bytes are never logged. Most useful on stdio, Docker, or other hosts that retain logs; Vercel Hobby keeps runtime logs for about an hour
-- **Two deployment modes**: local (stdio) or cloud (Vercel serverless via Streamable HTTP)
+- **Three deployment modes**: local stdio, self-hosted HTTP (Docker / Apple Container / Tailscale), or Vercel serverless
 - **OAuth 2.0**: stateless JWT-based auth for serverless, or direct token for local use
 - **Receipt attachments without model base64**: local `attachment.path` under `FREEAGENT_ATTACHMENTS_DIR`, remote S3-compatible `upload_id` staging, or inline `data` fallback
 - **Tool annotations**: `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint` on every tool
@@ -71,6 +71,49 @@ A [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server for the
      }
    }
    ```
+
+### Docker / Apple Container (Streamable HTTP)
+
+Build and run the OAuth HTTP server in an OCI container (Docker Engine or [Apple Container](https://github.com/apple/container)). Good fit for LAN / Tailscale: put the container behind Tailscale Serve and keep receipts on a host volume.
+
+```bash
+mkdir -p ./receipts
+docker build -t freeagent-mcp .
+docker run --rm -p 3000:3000 \
+  -v "$PWD/receipts:/receipts" \
+  -e FREEAGENT_CLIENT_ID \
+  -e FREEAGENT_CLIENT_SECRET \
+  -e JWT_SECRET \
+  -e FREEAGENT_USE_SANDBOX=true \
+  -e BASE_URL=http://localhost:3000 \
+  freeagent-mcp
+```
+
+Optional equivalent with Compose (not checked into the repo — copy into a local `compose.yaml` if you prefer). Put secrets in a gitignored `.env` next to it:
+
+```yaml
+services:
+  freeagent-mcp:
+    build: .
+    ports:
+      - "3000:3000"
+    env_file: .env
+    environment:
+      FREEAGENT_USE_SANDBOX: "true"
+      BASE_URL: http://localhost:3000
+    volumes:
+      - ./receipts:/receipts
+    restart: unless-stopped
+```
+
+```bash
+mkdir -p ./receipts
+docker compose up --build -d
+```
+
+The image defaults `FREEAGENT_ATTACHMENTS_DIR=/receipts`. Drop files into the mounted host folder and pass `attachment: { path: "/receipts/taxi.pdf" }` on expense / bank-explanation create or update — same confined path reads as stdio.
+
+Health check: `curl http://localhost:3000/health`. For stdio inside the same image: `docker run -i --rm -v "$PWD/receipts:/receipts" -e FREEAGENT_ACCESS_TOKEN … freeagent-mcp bun dist/index.js`.
 
 ### Vercel (Streamable HTTP) - for cloud access
 
